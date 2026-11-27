@@ -1,6 +1,8 @@
 import { GeoService } from './GeoService';
 import { SessionService } from './SessionService';
 import { TrailService } from './TrailService';
+import { AgentChatService } from './AgentChatService';
+import { AgentChatStore } from './AgentChatStore';
 import { GameSession } from './SessionService';
 import { resolveDateTokens, resolvePlayerVisible } from '../utils/dateTokens';
 
@@ -171,6 +173,16 @@ export class GameEngineService {
             ok = true;
             taskIndex++;
             task = step.tasks[taskIndex];
+        } else if (task.type === "agent") {
+            // Man in a Box agent step: only advances once the chat has ended
+            // (turn cap now; air/battery/GPS endings later). Until then stay put.
+            if (await AgentChatService.isEnded(userId, trailRef, session.task)) {
+                ok = true;
+                taskIndex++;
+                task = step.tasks[taskIndex];
+            } else {
+                return { ok: false, reason: "Agent chat in progress" };
+            }
         } else if (task.type === "question_single" || task.type === "question_multiple") {
             ok = true;
             if (task.session_key && answer) {
@@ -246,6 +258,7 @@ export class GameEngineService {
     static async handleRestart(userId: string, trailRef: string) {
         const session = SessionService.createDefaultSession(userId, trailRef);
         session.playStart = Date.now();
+        await AgentChatStore.clear(userId, trailRef);
         await SessionService.saveSession(session);
 
         return { ok: true, message: "Game restarted" };

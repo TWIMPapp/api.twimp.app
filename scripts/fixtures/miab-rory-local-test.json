@@ -1,0 +1,44 @@
+{
+  "ref": "miab-rory-local-test",
+  "name": "[LOCAL TEST] Man in a Box - Rory prototype",
+  "type": "MYSTERY",
+  "tags": ["local", "test", "miab"],
+  "region": "Bournemouth",
+  "tester": true,
+  "description": "LOCAL fixture for the Man in a Box agent-step prototype. Never upserted.",
+  "ageSuitability": "15+",
+  "image_url": "https://trail-images.s3.eu-west-2.amazonaws.com/miab/bristol/rory/cover.jpg",
+  "items": [],
+  "locations": [
+    { "id": "pier", "lat": 50.7166, "lng": -1.8757, "name": "Bournemouth Pier" }
+  ],
+  "steps": [
+    {
+      "name": "Bournemouth Pier",
+      "type": "TRAIL_NODE",
+      "index": 0,
+      "hidden": false,
+      "on_search": { "proximity_radius": 5 },
+      "locationId": "pier",
+      "tasks": [
+        {
+          "id": "0",
+          "type": "information",
+          "content": "A cheap phone is buzzing on the bench by the pier entrance. One message: **\"pick up. please.\"**\n\nSwipe to answer."
+        },
+        {
+          "id": "1",
+          "type": "agent",
+          "agent": "rory",
+          "content": "Incoming call: UNKNOWN",
+          "theme": "dark"
+        },
+        {
+          "id": "2",
+          "type": "finish",
+          "content": "The line is dead. Whoever Rory is, he's still out there. (Local prototype: end of test trail.)"
+        }
+      ]
+    }
+  ]
+}

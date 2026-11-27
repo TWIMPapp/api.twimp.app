@@ -11,6 +11,7 @@
     { "source": "/play", "destination": "/api/play" },
     { "source": "/awty", "destination": "/api/awty" },
     { "source": "/next", "destination": "/api/next" },
+    { "source": "/agent-chat", "destination": "/api/agent-chat" },
     { "source": "/journal", "destination": "/api/journal" },
     { "source": "/items", "destination": "/api/items" },
     { "source": "/list", "destination": "/api/list" },

@@ -29,3 +29,6 @@ Thumbs.db
 # Vercel
 .vercel
 .env*.local
+
+# Man in a Box prototype: local agent chat transcripts
+src/data/agent-sessions/

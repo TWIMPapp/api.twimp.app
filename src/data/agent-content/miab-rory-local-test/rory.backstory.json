@@ -1,0 +1,36 @@
+{
+  "placeholder": true,
+  "note": "SAMPLE PLACEHOLDER (Bournemouth). Written by Grok Bot only to exercise the prototype. Nadia owns the real backstory. The van memory is gated on latch_open (the draught smells of diesel).",
+  "entries": [
+    {
+      "name": "name",
+      "aliases": ["who are you", "your name", "who am i", "my name", "rory"],
+      "text": "Rory. Definitely Rory. The surname is right there and it won't come."
+    },
+    {
+      "name": "last night",
+      "aliases": ["yesterday", "before", "what happened", "last thing", "how did you get here", "how i got here"],
+      "text": "Chips on the seafront. The pier all lit up. Someone bumped my shoulder and said sorry, mate. Then nothing."
+    },
+    {
+      "name": "work",
+      "aliases": ["job", "what do you do", "career"],
+      "text": "Arcade machines. I fix the old coin-pushers on the pier. I think that's right."
+    },
+    {
+      "name": "van",
+      "aliases": ["vehicle", "engine", "diesel", "driving", "car"],
+      "locked_text": "There's something about an engine... it slides away before I can hold it.",
+      "text": "A white van. Sand on the floor of it. Someone in the front humming the same three notes over and over. They said the pier closes at six.",
+      "requires": ["latch_open"],
+      "sets": ["remembered_van"]
+    },
+    {
+      "name": "ticket",
+      "aliases": ["paper", "the paper", "receipt"],
+      "locked_text": "What ticket?",
+      "text": "A pier ticket. I always keep them. I don't know why I'd have one from last night if I was working.",
+      "requires": ["found_ticket"]
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "placeholder": true,
+  "note": "SAMPLE PLACEHOLDER (Bournemouth). Written by Grok Bot only to exercise the prototype. Nadia owns the real story text. Gated chain: tapping -> heard_tap -> latch opens -> latch_open -> gap + van memory.",
+  "entries": [
+    {
+      "name": "walls",
+      "aliases": ["wall", "sides", "side", "around me", "box", "around"],
+      "text": "Rough planks on every side, close enough to touch with your elbows. The wood is damp and splintery. On the left-hand side there is a faint, regular tapping."
+    },
+    {
+      "name": "tapping",
+      "aliases": ["tap", "taps", "knocking", "knock", "noise", "sound", "sounds", "listen", "left wall", "left side"],
+      "text": "Three slow taps, then two quick ones, from just outside the left wall. A pause. Then the same again: three slow, two quick.",
+      "sets": ["heard_tap"]
+    },
+    {
+      "name": "lid",
+      "aliases": ["top", "roof", "ceiling", "above", "up"],
+      "text": "The lid is a hand's width above your face. Rough boards, nailed tight. Near your right hand there is a cold metal latch.",
+      "sets": ["found_latch"]
+    },
+    {
+      "name": "latch",
+      "aliases": ["metal latch", "lock", "catch", "clasp"],
+      "locked_text": "A cold metal latch. It won't move at all, as if something is holding it from the outside.",
+      "text": "You tap the latch back: three slow, two quick. Something on the outside clicks. The latch shifts a few millimetres and a thin cold draught slips in around it. It smells of salt and diesel.",
+      "requires": ["heard_tap"],
+      "sets": ["latch_open"]
+    },
+    {
+      "name": "gap",
+      "aliases": ["draught", "draft", "crack", "opening", "outside", "light"],
+      "locked_text": "No gaps. Just wood, everywhere.",
+      "text": "Through the gap by the latch: a sliver of orange streetlight, the hiss of waves, and gulls arguing somewhere above.",
+      "requires": ["latch_open"]
+    },
+    {
+      "name": "pocket",
+      "aliases": ["pockets", "jacket", "jeans", "coat"],
+      "text": "This phone, and a stiff square of paper folded twice. A ticket, maybe. Too dark to read.",
+      "sets": ["found_ticket"]
+    },
+    {
+      "name": "floor",
+      "aliases": ["bottom", "ground", "under me", "beneath"],
+      "text": "Damp wood, gritty with sand. Every so often it trembles with a low rumble, like something heavy driving past."
+    },
+    {
+      "name": "smell",
+      "aliases": ["air", "sniff", "smells", "scent"],
+      "text": "Salt, wet rope, old engine oil. And, very faintly, vinegar."
+    }
+  ]
+}
