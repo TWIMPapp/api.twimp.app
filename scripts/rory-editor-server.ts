@@ -1,7 +1,10 @@
 // Local Man in a Box editor + test chat for Rory. NOT deployed.
 //   EDITOR_TOKEN=... npx tsx scripts/rory-editor-server.ts   (port EDITOR_PORT, default 3010)
-// Open /?t=<token> once; it sets a cookie. Every request needs the token
-// (cookie, ?t= or x-editor-token header) because this edits files and spends API credit.
+//   MIAB_EDITOR_PASSWORD must be in the env (never written to disk or logged).
+// Browsers sign in on a password page; that sets a 30-day HttpOnly cookie (an HMAC
+// of the password, so it survives restarts and dies if the password changes).
+// x-editor-token: <EDITOR_TOKEN> is kept only for scripted tests. ?t= no longer works.
+// Every request needs auth because this edits files and spends API credit.
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
@@ -15,6 +18,9 @@ import type { AgentContentEntry, AgentPersonaFile } from '../src/agents/types';
 const PORT = Number(process.env.EDITOR_PORT || 3010);
 const TOKEN = process.env.EDITOR_TOKEN || '';
 if (TOKEN.length < 16) { console.error('EDITOR_TOKEN (>=16 chars) required'); process.exit(1); }
+const PASSWORD = process.env.MIAB_EDITOR_PASSWORD || '';
+if (!PASSWORD) { console.error('MIAB_EDITOR_PASSWORD required'); process.exit(1); }
+const SESSION = crypto.createHmac('sha256', PASSWORD).update('rory-editor-session-v1').digest('hex');
 const AGENT = 'rory';
 const USER = 'editor';
 const POS = -1;
@@ -26,7 +32,28 @@ const MAX_SENDS_PER_HOUR = Number(process.env.EDITOR_MAX_SENDS_PER_HOUR || 300);
 const sends: number[] = [];
 
 const tokenOk = (t?: string | null) => !!t && t.length === TOKEN.length && crypto.timingSafeEqual(Buffer.from(t), Buffer.from(TOKEN));
-const cookieToken = (req: http.IncomingMessage) => (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith('rory_t='))?.slice(7);
+const sha = (v: string) => crypto.createHash('sha256').update(v).digest();
+const passwordOk = (v: string) => crypto.timingSafeEqual(sha(v), sha(PASSWORD));
+const sessionOk = (v?: string) => !!v && v.length === SESSION.length && crypto.timingSafeEqual(Buffer.from(v), Buffer.from(SESSION));
+const cookieVal = (req: http.IncomingMessage) => (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith('rory_s='))?.slice(7);
+
+// Failed-login limits: 5 per client per 15 min, and 30 overall per 15 min (client IP behind
+// ngrok comes from X-Forwarded-For, which can be spoofed, hence the global cap too).
+const FAIL_WINDOW = 15 * 60_000, FAIL_PER_IP = 5, FAIL_GLOBAL = 30;
+const fails = new Map<string, number[]>();
+const globalFails: number[] = [];
+const prune = (a: number[]) => { const cut = Date.now() - FAIL_WINDOW; while (a.length && a[0] < cut) a.shift(); return a; };
+const clientIp = (req: http.IncomingMessage) => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '?').split(',')[0].trim();
+function loginBlocked(ip: string) { return prune(fails.get(ip) || []).length >= FAIL_PER_IP || prune(globalFails).length >= FAIL_GLOBAL; }
+function recordFail(ip: string) { const a = prune(fails.get(ip) || []); a.push(Date.now()); fails.set(ip, a); globalFails.push(Date.now()); }
+
+const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c]);
+const loginPage = (msg = '') => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rory editor: sign in</title><style>body{font-family:system-ui,sans-serif;background:#111;color:#eee;display:flex;min-height:90vh;align-items:center;justify-content:center;margin:0}
+form{background:#1d1d1d;padding:28px;border-radius:12px;width:min(320px,86vw)}h1{font-size:20px;margin:0 0 16px}input,button{width:100%;box-sizing:border-box;font-size:16px;padding:10px;border-radius:8px;border:1px solid #444;margin-top:8px}
+input{background:#000;color:#eee}button{background:#c8a24a;border:0;font-weight:600;cursor:pointer}.e{color:#ff8a80;font-size:14px;margin-top:10px}</style></head>
+<body><form method="post" action="login"><h1>Rory editor</h1><label for="pw">Password</label><input id="pw" name="password" type="password" autocomplete="current-password" autofocus required>
+<button type="submit">Sign in</button>${msg ? `<div class="e">${esc(msg)}</div>` : ''}</form></body></html>`;
 const safeTrail = (t: any) => typeof t === 'string' && /^[a-z0-9_-]{1,80}$/i.test(t) ? t : null;
 
 function backup(file: string) {
@@ -73,17 +100,23 @@ http.createServer((req, res) => {
     req.on('data', c => { raw += c; if (raw.length > 2_000_000) req.destroy(); });
     req.on('end', async () => {
         const url = new URL(req.url || '/', 'http://x');
-        const qt = url.searchParams.get('t');
         // Served either directly (/) or behind a path prefix (e.g. /rory/ on the
         // prototyper's ngrok domain, which strips the prefix and sends X-Forwarded-Prefix).
         const fp = String(req.headers['x-forwarded-prefix'] || '');
         const prefix = /^\/[a-z0-9_-]+$/i.test(fp) ? fp : '';
-        if (url.pathname === '/' && tokenOk(qt)) {
-            const secure = req.headers['x-forwarded-proto'] === 'https' || prefix ? '; Secure' : '';
-            return send(res, 302, '', { Location: `${prefix}/`, 'Set-Cookie': `rory_t=${TOKEN}; HttpOnly; SameSite=Strict; Path=${prefix}/; Max-Age=2592000${secure}` });
+        const secure = req.headers['x-forwarded-proto'] === 'https' || prefix ? '; Secure' : '';
+        if (url.pathname === '/login' && req.method === 'POST') {
+            const ip = clientIp(req);
+            if (loginBlocked(ip)) return send(res, 429, loginPage('Too many failed attempts. Try again in 15 minutes.'), { 'Retry-After': '900' });
+            const pw = new URLSearchParams(raw).get('password') || '';
+            if (!passwordOk(pw)) { recordFail(ip); console.log(`${new Date().toISOString()} failed editor login`); return send(res, 401, loginPage('Wrong password.')); }
+            fails.delete(ip);
+            return send(res, 303, '', { Location: `${prefix}/`, 'Set-Cookie': `rory_s=${SESSION}; HttpOnly; SameSite=Strict; Path=${prefix}/; Max-Age=2592000${secure}` });
         }
-        if (!tokenOk(cookieToken(req)) && !tokenOk(req.headers['x-editor-token'] as string) && !tokenOk(qt)) {
-            return send(res, 401, '<h1>401</h1><p>Open the editor link with its token (?t=...).</p>');
+        if (url.pathname === '/logout') return send(res, 303, '', { Location: `${prefix}/`, 'Set-Cookie': `rory_s=; HttpOnly; SameSite=Strict; Path=${prefix}/; Max-Age=0${secure}` });
+        if (!sessionOk(cookieVal(req)) && !tokenOk(req.headers['x-editor-token'] as string)) {
+            if (url.pathname.startsWith('/api/')) return send(res, 401, { error: 'not signed in' });
+            return send(res, 401, loginPage());
         }
         let body: any = {};
         try { body = raw ? JSON.parse(raw) : {}; } catch { return send(res, 400, { error: 'bad JSON' }); }
