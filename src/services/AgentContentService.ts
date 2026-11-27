@@ -84,9 +84,11 @@ export class AgentContentService {
         if (!entry) return { hit: false, locked: false, text: missText, setFlags: [] };
         const have = new Set(flags);
         if ((entry.requires || []).every(f => have.has(f))) {
+            // An empty response is treated as a miss (lets authors stub entries).
+            if (!String(entry.text ?? '').trim()) return { hit: false, locked: false, text: missText, entry: entry.id, setFlags: [] };
             return { hit: true, locked: false, text: entry.text, entry: entry.id, setFlags: entry.sets || [] };
         }
-        if (entry.locked_text) return { hit: false, locked: true, text: entry.locked_text, entry: entry.id, setFlags: [] };
+        if (String(entry.locked_text ?? '').trim()) return { hit: false, locked: true, text: entry.locked_text!, entry: entry.id, setFlags: [] };
         return { hit: false, locked: false, text: missText, entry: entry.id, setFlags: [] };
     }
 

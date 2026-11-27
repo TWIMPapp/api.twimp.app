@@ -38,9 +38,13 @@ const TOOLS = [
     },
 ];
 
-const TOOL_REMINDER = '(The player has just read this. React briefly in character, under 30 words, in your own words. Do not repeat or paraphrase the details. Add no new facts. Never ask the player what is in, on or written in your box, clothes or phone: only you can feel it. Never mention checking mechanics.)';
+// examine results are shown to the player word for word as narration;
+// remember results go to Rory only and he passes on the gist himself.
+const TOOL_REMINDER = '(The player has just read this word for word. Do not repeat or paraphrase it. Only add a line if it adds something: a very short reaction, a thought, or a question only when you genuinely need their idea. Often say nothing. At most one short sentence. No pleading, no padding. Add no new facts. Never ask the player what is in, on or written in your box, clothes or phone. Never mention checking mechanics.)';
 // On a miss: keep the purpose of the search, never invent a find.
-const MISS_REMINDER = '(The player has just read this. You found nothing that answers what you were trying to find. In your own words, under 25 words, say you could not find THAT there, tied to what you were looking for, e.g. "Nothing written down here either." Do not describe the place, invent anything, or guess. Do not ask the player what is there; they cannot see inside your box. You may ask for an idea of what to try next.)';
+const MISS_REMINDER = '(The player has just read this. You found nothing that answers what you were trying to find. Say so in as few words as you can, tied to what you were looking for, e.g. "Nothing written down here either." Do not describe the place, invent anything, guess, or conclude anything from not finding it (finding no injury does not mean you are unhurt). Do not ask the player what is there; they cannot see inside your box.)';
+const REMEMBER_REMINDER = '(Only you know this memory: the player has NOT seen it. Tell them the gist in your own words, as briefly as you can: one word if that covers it (e.g. "Rory."), never more than two short sentences. Add nothing that is not in it. No pleading, no tacked-on question.)';
+const REMEMBER_MISS_REMINDER = '(You can\'t remember. The player has NOT seen this. Say so in a few words, in your own way. Do not guess or invent a memory.)';
 
 const newId = () => Math.random().toString(36).slice(2, 11);
 const event = (kind: ChatEvent['kind'], text: string, extra: Partial<ChatEvent> = {}): ChatEvent =>
@@ -151,9 +155,18 @@ export async function runAgentTurn(opts: {
                         method: res.method, matched_id: res.entry ?? null,
                         outcome: res.hit ? 'hit' : res.locked ? 'locked' : 'miss',
                         sets: res.setFlags, flags_after: flagsAfter, classifier_ms: res.classifier_ms,
+                        result: res.text,
                     });
-                    newEvents.push(event('narration', res.text, { tool: isExamine ? 'examine' : 'remember', tool_input: action }));
-                    toolResults.push({ type: 'tool_result', tool_use_id: block.id, content: `${res.text}\n\n${isExamine && !res.hit && !res.locked ? MISS_REMINDER : TOOL_REMINDER}` });
+                    let reminder: string;
+                    if (isExamine) {
+                        // examine: shown to the player word for word.
+                        newEvents.push(event('narration', res.text, { tool: 'examine', tool_input: action }));
+                        reminder = res.hit || res.locked ? TOOL_REMINDER : MISS_REMINDER;
+                    } else {
+                        // remember: Rory only; he says the gist in his own words.
+                        reminder = res.hit || res.locked ? REMEMBER_REMINDER : REMEMBER_MISS_REMINDER;
+                    }
+                    toolResults.push({ type: 'tool_result', tool_use_id: block.id, content: `${res.text}\n\n${reminder}` });
                 }
             }
             if (!toolResults.length || r.stop_reason !== 'tool_use') break;

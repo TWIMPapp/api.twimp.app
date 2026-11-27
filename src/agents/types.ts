@@ -90,6 +90,8 @@ export interface ToolDebug {
     sets: string[];
     flags_after: string[];
     classifier_ms?: number;
+    /** What examine/remember returned (editor debug only; remember results are never shown to players). */
+    result?: string;
 }
 
 export type EndReason = 'turn_cap' | 'air_timer' | 'battery' | 'gps_arrival' | 'manual';

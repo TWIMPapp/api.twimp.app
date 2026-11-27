@@ -73,8 +73,8 @@ function cleanEntries(raw: any): { entries?: AgentContentEntry[]; error?: string
         if (seen.has(id)) return { error: `duplicate id "${id}"` };
         seen.add(id);
         const check = String(e?.check ?? '').trim(), text = String(e?.text ?? '').trim();
-        if (!check || !text) return { error: `entry "${id}": check and response are required` };
-        const out: AgentContentEntry = { id, check, text };
+        if (!check) return { error: `entry "${id}": check is required` };
+        const out: AgentContentEntry = { id, check, text }; // empty text = treated as a miss
         const ex = strList(e.examples); if (ex.length) out.examples = ex;
         const lt = String(e?.locked_text ?? '').trim(); if (lt) out.locked_text = lt;
         const rq = strList(e.requires); if (rq.length) out.requires = rq;

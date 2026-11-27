@@ -6,8 +6,10 @@ process.env.AGENT_MODEL_PROVIDER = 'stub'; // never call the classifier from uni
 const { AgentContentService: S } = await import('./AgentContentService.ts');
 
 S.classify = async () => ({ id: null, ms: 0 });
-const story = S.load('miab-rory-local-test', 'rory', 'story');
-const back = S.load('miab-rory-local-test', 'rory', 'backstory');
+// Use the Grok Bot sample control trail: miab-rory-local-test is Ross's to edit freely.
+const T = 'miab-rory-writing-control';
+const story = S.load(T, 'rory', 'story');
+const back = S.load(T, 'rory', 'backstory');
 const byId = (f: any, id: string) => f.entries.find((e: any) => e.id === id);
 
 test('normalise strips case, spacing, punctuation and leading articles', () => {
@@ -39,6 +41,15 @@ test('gated chain: tapping -> latch -> van memory', () => {
     assert.equal(latch.hit, true);
     assert.deepEqual(latch.setFlags, ['latch_open']);
     assert.ok(S.gate(byId(back, 'van'), ['heard_tap', 'latch_open'], "I can't remember").text.startsWith('A white van'));
+});
+
+test('empty response counts as a miss', () => {
+    const r = S.gate({ id: 'x', check: 'c', text: '  ' } as any, [], 'nothing there');
+    assert.equal(r.hit, false);
+    assert.equal(r.text, 'nothing there');
+    const l = S.gate({ id: 'y', check: 'c', text: 'ok', requires: ['f'], locked_text: '' } as any, [], 'nothing there');
+    assert.equal(l.locked, false);
+    assert.equal(l.text, 'nothing there');
 });
 
 test('miss returns the miss text', async () => {
