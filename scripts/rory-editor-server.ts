@@ -74,9 +74,13 @@ http.createServer((req, res) => {
     req.on('end', async () => {
         const url = new URL(req.url || '/', 'http://x');
         const qt = url.searchParams.get('t');
+        // Served either directly (/) or behind a path prefix (e.g. /rory/ on the
+        // prototyper's ngrok domain, which strips the prefix and sends X-Forwarded-Prefix).
+        const fp = String(req.headers['x-forwarded-prefix'] || '');
+        const prefix = /^\/[a-z0-9_-]+$/i.test(fp) ? fp : '';
         if (url.pathname === '/' && tokenOk(qt)) {
-            const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
-            return send(res, 302, '', { Location: '/', 'Set-Cookie': `rory_t=${TOKEN}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000${secure}` });
+            const secure = req.headers['x-forwarded-proto'] === 'https' || prefix ? '; Secure' : '';
+            return send(res, 302, '', { Location: `${prefix}/`, 'Set-Cookie': `rory_t=${TOKEN}; HttpOnly; SameSite=Strict; Path=${prefix}/; Max-Age=2592000${secure}` });
         }
         if (!tokenOk(cookieToken(req)) && !tokenOk(req.headers['x-editor-token'] as string) && !tokenOk(qt)) {
             return send(res, 401, '<h1>401</h1><p>Open the editor link with its token (?t=...).</p>');

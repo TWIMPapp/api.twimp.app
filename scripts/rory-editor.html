@@ -67,9 +67,9 @@ const api=async(p,o={})=>{const r=await fetch(p,{headers:{'content-type':'applic
 const trail=()=>$('#trail').value; const data={story:[],backstory:[]};
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));['persona','story','backstory'].forEach(t=>$('#tab-'+t).hidden=t!==b.dataset.tab)});
 function flash(el,msg,ok=true){el.textContent=msg;el.style.color=ok?'#080':'#a00';if(ok)setTimeout(()=>el.textContent='',3000)}
-async function loadTrails(sel){const {trails}=await api('/api/trails');$('#trail').innerHTML=trails.map(t=>`<option>${esc(t)}</option>`).join('');if(sel)$('#trail').value=sel;}
-async function loadPersona(){const {persona,path}=await api('/api/persona');$('#p_name').value=persona.displayName;$('#p_open').value=persona.opening.join('\n');$('#p_emiss').value=persona.examineMiss;$('#p_rmiss').value=persona.rememberMiss;$('#p_sys').value=persona.systemPrompt;$('#pstatus').textContent='File: '+path}
-$('#savePersona').onclick=async()=>{try{await api('/api/persona',{method:'PUT',body:JSON.stringify({persona:{displayName:$('#p_name').value,opening:$('#p_open').value.split('\n'),examineMiss:$('#p_emiss').value,rememberMiss:$('#p_rmiss').value,systemPrompt:$('#p_sys').value}})});flash($('#pstatus'),'Saved. Applies to the next message.')}catch(e){flash($('#pstatus'),e.message,false)}};
+async function loadTrails(sel){const {trails}=await api('api/trails');$('#trail').innerHTML=trails.map(t=>`<option>${esc(t)}</option>`).join('');if(sel)$('#trail').value=sel;}
+async function loadPersona(){const {persona,path}=await api('api/persona');$('#p_name').value=persona.displayName;$('#p_open').value=persona.opening.join('\n');$('#p_emiss').value=persona.examineMiss;$('#p_rmiss').value=persona.rememberMiss;$('#p_sys').value=persona.systemPrompt;$('#pstatus').textContent='File: '+path}
+$('#savePersona').onclick=async()=>{try{await api('api/persona',{method:'PUT',body:JSON.stringify({persona:{displayName:$('#p_name').value,opening:$('#p_open').value.split('\n'),examineMiss:$('#p_emiss').value,rememberMiss:$('#p_rmiss').value,systemPrompt:$('#p_sys').value}})});flash($('#pstatus'),'Saved. Applies to the next message.')}catch(e){flash($('#pstatus'),e.message,false)}};
 const lines=a=>(a||[]).join('\n'), csv=a=>(a||[]).join(', ');
 function entryHtml(kind,e,i){return `<details class="entry" ${e._open?'open':''} data-i="${i}"><summary>${esc(e.id||'(new)')} <small>${esc(e.check||'')}</small>${e.requires?.length?` <small>🔒 ${esc(csv(e.requires))}</small>`:''}</summary>
 <div class="row"><div><label>id</label><input type="text" data-f="id" value="${esc(e.id)}"></div><div><label>check (action + object)</label><input type="text" data-f="check" value="${esc(e.check)}"></div></div>
@@ -80,21 +80,21 @@ function entryHtml(kind,e,i){return `<details class="entry" ${e._open?'open':''}
 <div class="bar"><button class="danger" data-del="${i}">Delete</button></div></details>`}
 function readList(kind){return [...document.querySelectorAll('#list-'+kind+' .entry')].map(d=>{const g=f=>d.querySelector(`[data-f="${f}"]`).value;return{id:g('id').trim(),check:g('check'),examples:g('examples').split('\n').map(s=>s.trim()).filter(Boolean),text:g('text'),locked_text:g('locked_text'),requires:g('requires').split(',').map(s=>s.trim()).filter(Boolean),sets:g('sets').split(',').map(s=>s.trim()).filter(Boolean),_open:d.open}})}
 function render(kind){$('#list-'+kind).innerHTML=data[kind].map((e,i)=>entryHtml(kind,e,i)).join('')||'<p class="status">No entries yet.</p>';$('#list-'+kind).querySelectorAll('[data-del]').forEach(b=>b.onclick=ev=>{ev.preventDefault();data[kind]=readList(kind);data[kind].splice(+b.dataset.del,1);render(kind)})}
-async function loadContent(kind){const {file}=await api(`/api/content?trail=${encodeURIComponent(trail())}&kind=${kind}`);data[kind]=file.entries||[];render(kind)}
+async function loadContent(kind){const {file}=await api(`api/content?trail=${encodeURIComponent(trail())}&kind=${kind}`);data[kind]=file.entries||[];render(kind)}
 for(const kind of ['story','backstory']){
  $('#add-'+kind).onclick=()=>{data[kind]=readList(kind);data[kind].push({id:'',check:'',text:'',_open:true});render(kind);$('#list-'+kind).lastElementChild.scrollIntoView({behavior:'smooth'})};
- $('#save-'+kind).onclick=async()=>{const st=$('#status-'+kind);try{data[kind]=readList(kind);const r=await api('/api/content',{method:'PUT',body:JSON.stringify({trail:trail(),kind,entries:data[kind]})});flash(st,`Saved ${r.count} entries.`);render(kind)}catch(e){flash(st,e.message,false)}};
+ $('#save-'+kind).onclick=async()=>{const st=$('#status-'+kind);try{data[kind]=readList(kind);const r=await api('api/content',{method:'PUT',body:JSON.stringify({trail:trail(),kind,entries:data[kind]})});flash(st,`Saved ${r.count} entries.`);render(kind)}catch(e){flash(st,e.message,false)}};
 }
 function renderChat(v){$('#chat').innerHTML=v.events.map(e=>`<div class="m ${e.kind}">${esc(e.text)}</div>`).join('');$('#chat').scrollTop=1e9;
  $('#flags').textContent='Flags: '+((v.flags||[]).join(', ')||'none')+` · turns: ${v.turns}`;$('#dcount').textContent=v.debug.length;
  $('#dbody').innerHTML=v.debug.length?`<table><tr><th>#</th><th>tool</th><th>Rory's action</th><th>matched</th><th>via</th><th>result</th><th>sets</th></tr>${v.debug.slice().reverse().map(d=>`<tr><td>${d.turn}</td><td>${d.tool}</td><td>${esc(d.action)}</td><td>${esc(d.matched_id??'none')}</td><td>${d.method}${d.classifier_ms?` ${d.classifier_ms}ms`:''}</td><td class="${d.outcome}">${d.outcome}</td><td>${esc(csv(d.sets))}</td></tr>`).join('')}</table>`:'<p class="status">No tool calls yet.</p>'}
-async function loadChat(){renderChat(await api(`/api/chat?trail=${encodeURIComponent(trail())}`))}
-$('#reset').onclick=async()=>renderChat(await api('/api/chat/reset',{method:'POST',body:JSON.stringify({trail:trail()})}));
+async function loadChat(){renderChat(await api(`api/chat?trail=${encodeURIComponent(trail())}`))}
+$('#reset').onclick=async()=>renderChat(await api('api/chat/reset',{method:'POST',body:JSON.stringify({trail:trail()})}));
 $('#send').onsubmit=async ev=>{ev.preventDefault();const t=$('#msg').value.trim();if(!t)return;$('#msg').value='';$('#sendBtn').disabled=true;
  $('#chat').insertAdjacentHTML('beforeend',`<div class="m player">${esc(t)}</div><div class="m agent" id="typing">...</div>`);$('#chat').scrollTop=1e9;
- try{const r=await api('/api/chat/send',{method:'POST',body:JSON.stringify({trail:trail(),message:t})});renderChat(r);$('#hstatus').textContent=r.turn?`last turn ${r.turn.latency_ms} ms · ${r.turn.usage.model_calls} model + ${r.turn.usage.classifier_calls} classifier calls · ${r.turn.model}`:''}
+ try{const r=await api('api/chat/send',{method:'POST',body:JSON.stringify({trail:trail(),message:t})});renderChat(r);$('#hstatus').textContent=r.turn?`last turn ${r.turn.latency_ms} ms · ${r.turn.usage.model_calls} model + ${r.turn.usage.classifier_calls} classifier calls · ${r.turn.model}`:''}
  catch(e){$('#typing')?.remove();$('#chat').insertAdjacentHTML('beforeend',`<div class="m system">${esc(e.message)}</div>`)} finally{$('#sendBtn').disabled=false;$('#msg').focus()}};
 $('#trail').onchange=()=>{loadContent('story');loadContent('backstory');loadChat()};
-$('#newTrail').onclick=async()=>{const n=prompt('New trail ref (letters, numbers, - or _):');if(!n)return;try{await api('/api/trails',{method:'POST',body:JSON.stringify({trail:n})});await loadTrails(n);$('#trail').onchange()}catch(e){alert(e.message)}};
+$('#newTrail').onclick=async()=>{const n=prompt('New trail ref (letters, numbers, - or _):');if(!n)return;try{await api('api/trails',{method:'POST',body:JSON.stringify({trail:n})});await loadTrails(n);$('#trail').onchange()}catch(e){alert(e.message)}};
 (async()=>{await loadTrails();await loadPersona();$('#trail').onchange()})();
 </script></body></html>
