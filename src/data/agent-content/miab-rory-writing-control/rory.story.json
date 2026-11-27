@@ -1,0 +1,180 @@
+{
+  "placeholder": true,
+  "note": "SAMPLE CONTROL TRAIL (Grok Bot, for testing only). Copy of miab-rory-local-test plus one placeholder entry, writing_floor, so a purposeful 'look for writing on the bottom' has something to find. Nadia owns real story text.",
+  "entries": [
+    {
+      "id": "look_around",
+      "check": "look around or try to see anything inside the box",
+      "text": "No, it's basically pitch black in here.",
+      "examples": [
+        "can you see anything",
+        "what can you see",
+        "is it dark in there",
+        "look around"
+      ]
+    },
+    {
+      "id": "listen_general",
+      "check": "listen for any sounds around me",
+      "text": "Yeah, I think I can hear water but I don't know if it's a pipe or a river.",
+      "examples": [
+        "can you hear anything",
+        "what can you hear",
+        "listen carefully",
+        "any noises"
+      ]
+    },
+    {
+      "id": "writing_inside_box",
+      "check": "look or feel for anything written on the inside of the box",
+      "text": "Not near my head, no. It's not easy to move in here.",
+      "examples": [
+        "is there anything written inside the box",
+        "any writing on the walls",
+        "feel for words carved in the wood"
+      ]
+    },
+    {
+      "id": "phone_wifi",
+      "check": "check the Wi-Fi or internet connection settings on my phone",
+      "text": "The settings on your phone show you're connected to a Wi-Fi network called JDW_MEDIA.",
+      "examples": [
+        "is your phone on wifi",
+        "what network are you connected to",
+        "check the internet connection",
+        "have you got any signal or wifi"
+      ]
+    },
+    {
+      "id": "phone_back",
+      "check": "look at or feel the back or outside case of my phone",
+      "text": "The back of the phone is smooth, cheap plastic. Nothing written on it that you can feel.",
+      "examples": [
+        "is there anything written on the back of your phone",
+        "turn the phone over",
+        "what does the phone case look like"
+      ]
+    },
+    {
+      "id": "clothing",
+      "check": "feel what clothes I'm wearing",
+      "text": "Jeans, trainers and a thin work jacket with deep pockets. Not warm enough for this.",
+      "examples": [
+        "what are you wearing",
+        "what clothes have you got on",
+        "are you wearing a coat"
+      ]
+    },
+    {
+      "id": "pockets_contents",
+      "check": "search inside my pockets for anything",
+      "text": "This phone, and a stiff square of paper folded twice. A ticket, maybe. Too dark to read.",
+      "examples": [
+        "check your pockets",
+        "is there anything in your pockets",
+        "empty your pockets",
+        "what's in your jacket pocket"
+      ],
+      "sets": [
+        "found_ticket"
+      ]
+    },
+    {
+      "id": "walls",
+      "check": "feel the walls or sides of the box",
+      "text": "Rough planks on every side, close enough to touch with your elbows. The wood is damp and splintery. On the left-hand side there is a faint, regular tapping.",
+      "examples": [
+        "feel the walls",
+        "what are the walls like",
+        "touch the sides"
+      ]
+    },
+    {
+      "id": "tapping",
+      "check": "listen closely to the tapping on the left wall",
+      "text": "Three slow taps, then two quick ones, from just outside the left wall. A pause. Then the same again: three slow, two quick.",
+      "examples": [
+        "listen to the tapping",
+        "what's the tapping",
+        "listen to the left wall"
+      ],
+      "sets": [
+        "heard_tap"
+      ]
+    },
+    {
+      "id": "lid",
+      "check": "feel the lid or top of the box above me",
+      "text": "The lid is a hand's width above your face. Rough boards, nailed tight. Near your right hand there is a cold metal latch.",
+      "examples": [
+        "feel above you",
+        "is there anything above you",
+        "touch the lid",
+        "feel the ceiling"
+      ],
+      "sets": [
+        "found_latch"
+      ]
+    },
+    {
+      "id": "latch",
+      "check": "try to open the latch, or tap a signal on the latch",
+      "text": "You tap the latch back: three slow, two quick. Something on the outside clicks. The latch shifts a few millimetres and a thin cold draught slips in around it. It smells of salt and diesel.",
+      "examples": [
+        "try the latch",
+        "open the latch",
+        "tap it back on the latch",
+        "push the latch"
+      ],
+      "locked_text": "A cold metal latch. It won't move at all, as if something is holding it from the outside.",
+      "requires": [
+        "heard_tap"
+      ],
+      "sets": [
+        "latch_open"
+      ]
+    },
+    {
+      "id": "gap",
+      "check": "look or feel through the gap by the latch",
+      "text": "Through the gap by the latch: a sliver of orange streetlight, the hiss of waves, and gulls arguing somewhere above.",
+      "examples": [
+        "can you feel a draught",
+        "look through the gap",
+        "what's outside the gap"
+      ],
+      "locked_text": "No gaps. Just wood, everywhere.",
+      "requires": [
+        "latch_open"
+      ]
+    },
+    {
+      "id": "writing_floor",
+      "check": "look or feel for anything written, scratched or engraved on the floor or bottom of the box",
+      "examples": [
+        "is there anything written on the floor",
+        "feel the bottom for engraving"
+      ],
+      "text": "[SAMPLE] Scratched into the boards under your hip, deep and deliberate: three letters. P... I... R? Hard to be sure in the dark."
+    },
+    {
+      "id": "floor",
+      "check": "feel the floor of the box beneath me",
+      "text": "Damp wood, gritty with sand. Every so often it trembles with a low rumble, like something heavy driving past.",
+      "examples": [
+        "feel the floor",
+        "what's under you"
+      ]
+    },
+    {
+      "id": "smell",
+      "check": "smell the air in the box",
+      "text": "Salt, wet rope, old engine oil. And, very faintly, vinegar.",
+      "examples": [
+        "what can you smell",
+        "sniff the air",
+        "does it smell of anything"
+      ]
+    }
+  ]
+}

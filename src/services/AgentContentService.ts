@@ -1,13 +1,14 @@
 // examine / remember lookups for agent steps.
 //  1. Rory states his intended action as a short sentence.
 //  2. Fast path: exact (normalised) match against an entry's check/examples.
-//  3. Otherwise a tiny classifier call (no persona, no history, never sees the
-//     response text) picks exactly one entry id or "none".
+//  3. Otherwise a tiny classifier call (no persona, never sees any response
+//     text; gets the player's last message + Rory's previous line for purpose)
+//     picks exactly one entry id or "none".
 //  4. Deterministic flag gating; the entry text is shown to the player verbatim.
 import fs from 'fs';
 import path from 'path';
 import type { AgentContentEntry, AgentContentFile } from '../agents/types';
-import type { ClassifyResult } from '../agents/classifier';
+import type { ClassifyResult, ClassifyContext } from '../agents/classifier';
 
 export type ContentKind = 'story' | 'backstory';
 
@@ -32,7 +33,7 @@ const safe = (s: string) => s.replace(/[^a-z0-9_-]/gi, '_');
 
 export class AgentContentService {
     /** Wired to agents/classifier by AgentChatService; swappable in unit tests. */
-    static classify: (action: string, entries: AgentContentEntry[]) => Promise<ClassifyResult> =
+    static classify: (action: string, entries: AgentContentEntry[], ctx?: ClassifyContext) => Promise<ClassifyResult> =
         async () => ({ id: null, ms: 0, error: 'classifier not wired' });
 
     static normalise(input: string): string {
@@ -94,13 +95,14 @@ export class AgentContentService {
         action: string,
         flags: string[],
         missText: string,
-        logCtx: { trailRef: string; agentId: string; kind: ContentKind }
+        logCtx: { trailRef: string; agentId: string; kind: ContentKind },
+        ctx: ClassifyContext = {}
     ): Promise<LookupResult> {
         let entry = this.exactMatch(file, action);
         let method: LookupResult['method'] = entry ? 'exact' : 'none';
         let classifier_ms: number | undefined;
         if (!entry && file?.entries.length && this.normalise(action)) {
-            const c = await this.classify(action, file.entries);
+            const c = await this.classify(action, file.entries, ctx);
             classifier_ms = c.ms;
             if (c.id) {
                 entry = file.entries.find(e => e.id === c.id);

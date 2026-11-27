@@ -38,7 +38,9 @@ const TOOLS = [
     },
 ];
 
-const TOOL_REMINDER = '(The player has just read this. React briefly in character, under 30 words, in your own words. Do not repeat or paraphrase the details. Add no new facts. Never mention checking mechanics.)';
+const TOOL_REMINDER = '(The player has just read this. React briefly in character, under 30 words, in your own words. Do not repeat or paraphrase the details. Add no new facts. Never ask the player what is in, on or written in your box, clothes or phone: only you can feel it. Never mention checking mechanics.)';
+// On a miss: keep the purpose of the search, never invent a find.
+const MISS_REMINDER = '(The player has just read this. You found nothing that answers what you were trying to find. In your own words, under 25 words, say you could not find THAT there, tied to what you were looking for, e.g. "Nothing written down here either." Do not describe the place, invent anything, or guess. Do not ask the player what is there; they cannot see inside your box. You may ask for an idea of what to try next.)';
 
 const newId = () => Math.random().toString(36).slice(2, 11);
 const event = (kind: ChatEvent['kind'], text: string, extra: Partial<ChatEvent> = {}): ChatEvent =>
@@ -110,6 +112,10 @@ export async function runAgentTurn(opts: {
     let provider = '';
     let model = '';
     const t0 = Date.now();
+    // Classifier context: the player's message + Rory's previous spoken line
+    // (agent text only, never narration/entry text).
+    const previousLine = [...chat.events].reverse().find(e => e.kind === 'agent')?.text || '';
+    const classifyCtx = { player: opts.text, previous: previousLine };
     const usage: TurnUsage = { input_tokens: 0, output_tokens: 0, model_calls: 0, classifier_calls: 0, classifier_ms: 0 };
 
     try {
@@ -132,7 +138,8 @@ export async function runAgentTurn(opts: {
                     const res = await AgentContentService.lookup(
                         isExamine ? story : backstory, action, opts.getFlags(),
                         isExamine ? agent.examineMiss : agent.rememberMiss,
-                        { trailRef, agentId: agent.id, kind }
+                        { trailRef, agentId: agent.id, kind },
+                        classifyCtx
                     );
                     if (res.method === 'classifier' || (res.method === 'none' && res.classifier_ms)) {
                         usage.classifier_calls += 1;
@@ -146,7 +153,7 @@ export async function runAgentTurn(opts: {
                         sets: res.setFlags, flags_after: flagsAfter, classifier_ms: res.classifier_ms,
                     });
                     newEvents.push(event('narration', res.text, { tool: isExamine ? 'examine' : 'remember', tool_input: action }));
-                    toolResults.push({ type: 'tool_result', tool_use_id: block.id, content: `${res.text}\n\n${TOOL_REMINDER}` });
+                    toolResults.push({ type: 'tool_result', tool_use_id: block.id, content: `${res.text}\n\n${isExamine && !res.hit && !res.locked ? MISS_REMINDER : TOOL_REMINDER}` });
                 }
             }
             if (!toolResults.length || r.stop_reason !== 'tool_use') break;
