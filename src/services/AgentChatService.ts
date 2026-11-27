@@ -133,11 +133,16 @@ export class AgentChatService {
         let provider = '';
         let model = '';
         let sessionDirty = false;
+        const t0 = Date.now();
+        const usage = { input_tokens: 0, output_tokens: 0, model_calls: 0 };
 
         try {
             for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
                 const r = await runModelTurn({ model: agent.model, system: agent.systemPrompt, messages, tools: TOOLS, maxTokens: MAX_TOKENS });
                 provider = r.provider; model = r.model;
+                usage.model_calls += 1;
+                usage.input_tokens += r.usage?.input_tokens || 0;
+                usage.output_tokens += r.usage?.output_tokens || 0;
                 messages.push({ role: 'assistant', content: r.content });
 
                 const toolResults: any[] = [];
@@ -153,7 +158,9 @@ export class AgentChatService {
                         if (res.setFlags.length) { flags = addFlags(session, res.setFlags); sessionDirty = true; }
                         newEvents.push(event('narration', res.text, { tool: isExamine ? 'examine' : 'remember', tool_input: query }));
                         console.log(`[AgentChat] ${block.name}("${query}") -> ${res.hit ? 'HIT ' + res.entry : res.locked ? 'LOCKED ' + res.entry : 'MISS'}${res.setFlags.length ? ' sets ' + res.setFlags.join(',') : ''}`);
-                        toolResults.push({ type: 'tool_result', tool_use_id: block.id, content: res.text });
+                        // The model sees the text plus a reminder that the player has already read it,
+                        // which stops Rory restating the narration line by line.
+                        toolResults.push({ type: 'tool_result', tool_use_id: block.id, content: `${res.text}\n\n(The player has just read this as narration. React briefly in character, under 30 words. Do not repeat or paraphrase the details. Add no new facts.)` });
                     }
                 }
                 if (!toolResults.length || r.stop_reason !== 'tool_use') break;
@@ -183,7 +190,9 @@ export class AgentChatService {
 
         await AgentChatStore.save(chat);
         if (sessionDirty) await SessionService.saveSession(session);
-        return this.view(loc, chat, newEvents, { provider, model });
+        const latency_ms = Date.now() - t0;
+        console.log(`[AgentChat] turn ${chat.playerTurns}: ${latency_ms}ms, ${usage.model_calls} call(s), in ${usage.input_tokens} / out ${usage.output_tokens} tokens`);
+        return this.view(loc, chat, newEvents, { provider, model, usage, latency_ms });
     }
 
     /** Engine hook: an agent step may only advance once its chat has ended. */

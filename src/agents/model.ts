@@ -16,6 +16,7 @@ export interface ModelTurnResponse {
     stop_reason: string;
     provider: 'anthropic' | 'stub';
     model: string;
+    usage?: { input_tokens: number; output_tokens: number };
 }
 
 let anthropicClient: any = null;
@@ -38,7 +39,7 @@ export async function runModelTurn(req: ModelTurnRequest): Promise<ModelTurnResp
         messages: req.messages,
         tools: req.tools,
     });
-    return { content: r.content, stop_reason: r.stop_reason, provider: 'anthropic', model: r.model || req.model };
+    return { content: r.content, stop_reason: r.stop_reason, provider: 'anthropic', model: r.model || req.model, usage: { input_tokens: r.usage?.input_tokens || 0, output_tokens: r.usage?.output_tokens || 0 } };
 }
 
 // ---------------------------------------------------------------------------
