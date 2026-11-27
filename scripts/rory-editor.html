@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Rory editor (local)</title>
+<style>
+*{box-sizing:border-box} body{margin:0;font:14px/1.4 system-ui,sans-serif;background:#f4f4f6;color:#222}
+header{display:flex;gap:12px;align-items:center;padding:8px 12px;background:#1b1d23;color:#eee;position:sticky;top:0;z-index:5;flex-wrap:wrap}
+header h1{font-size:16px;margin:0} header select,header input,header button{font:inherit}
+main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(320px,1fr);gap:12px;padding:12px}
+@media (max-width:900px){main{grid-template-columns:1fr}}
+.tabs{display:flex;gap:4px;margin-bottom:8px} .tabs button{padding:6px 12px;border:1px solid #bbb;background:#fff;border-radius:6px 6px 0 0;cursor:pointer}
+.tabs button.on{background:#1b1d23;color:#fff;border-color:#1b1d23}
+section.panel{background:#fff;border:1px solid #ddd;border-radius:8px;padding:12px}
+label{display:block;font-weight:600;margin:8px 0 2px;font-size:12px;color:#555}
+textarea,input[type=text]{width:100%;font:inherit;padding:6px;border:1px solid #ccc;border-radius:6px;background:#fff}
+textarea.big{min-height:420px;font-family:ui-monospace,monospace;font-size:12.5px}
+.entry{border:1px solid #ddd;border-radius:8px;padding:8px 10px;margin:8px 0;background:#fafafa}
+.entry .row{display:grid;grid-template-columns:1fr 1fr;gap:8px} .entry summary{cursor:pointer;font-weight:600}
+.entry summary small{font-weight:400;color:#777}
+.bar{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}
+button{padding:6px 12px;border-radius:6px;border:1px solid #999;background:#fff;cursor:pointer} button.primary{background:#0b6bcb;color:#fff;border-color:#0b6bcb}
+button.danger{color:#a00;border-color:#d99} .status{color:#666;font-size:12px}
+#chat{background:#282c34;border-radius:8px;padding:10px;height:60vh;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
+.m{max-width:85%;padding:8px 12px;border-radius:16px;white-space:pre-wrap}
+.player{align-self:flex-end;background:#000;color:#eee} .agent{align-self:flex-start;background:#e5e5ea;color:#000}
+.narration{align-self:center;color:#ccc;font-style:italic;border:1px dashed #666;border-radius:10px;text-align:center}
+.system{align-self:center;color:#999;font-size:12px;text-transform:uppercase}
+#send{display:flex;gap:6px;margin-top:8px} #send input{flex:1}
+details.debug{margin-top:8px;background:#fff;border:1px solid #ddd;border-radius:8px;padding:6px 10px}
+details.debug table{width:100%;border-collapse:collapse;font-size:12px} details.debug td,details.debug th{border-bottom:1px solid #eee;padding:3px 4px;text-align:left;vertical-align:top}
+.hit{color:#080} .locked{color:#b70} .miss{color:#a00} .flags{font-size:12px;color:#444;margin-top:4px}
+</style></head><body>
+<header><h1>Rory editor <small style="font-weight:400;color:#aaa">local prototype</small></h1>
+<label style="color:#ccc;margin:0">Trail <select id="trail"></select></label>
+<button id="newTrail" title="Create an empty content folder">+ new trail</button>
+<span class="status" id="hstatus" style="color:#aaa"></span></header>
+<main>
+<div>
+  <div class="tabs"><button data-tab="persona" class="on">Persona</button><button data-tab="story">Examine</button><button data-tab="backstory">Backstory (remember)</button></div>
+  <section class="panel" id="tab-persona">
+    <label>Display name</label><input type="text" id="p_name">
+    <label>Opening line(s), one per line (shown verbatim when the chat starts)</label><textarea id="p_open" rows="2"></textarea>
+    <div class="row" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <div><label>Examine miss text</label><input type="text" id="p_emiss"></div>
+      <div><label>Remember miss text</label><input type="text" id="p_rmiss"></div>
+    </div>
+    <label>System text (Rory's full persona and rules). Used for every Rory chat.</label><textarea id="p_sys" class="big"></textarea>
+    <div class="bar"><button class="primary" id="savePersona">Save persona</button><span class="status" id="pstatus"></span></div>
+  </section>
+  <section class="panel" id="tab-story" hidden><div class="status">Things Rory can examine. <b>Check</b> = the precise action and object (e.g. "check the Wi-Fi settings on my phone"). <b>Response</b> is shown to the player word for word.</div><div id="list-story"></div>
+    <div class="bar"><button id="add-story">+ add check</button><button class="primary" id="save-story">Save examine</button><span class="status" id="status-story"></span></div></section>
+  <section class="panel" id="tab-backstory" hidden><div class="status">Things Rory can remember. Same fields as examine.</div><div id="list-backstory"></div>
+    <div class="bar"><button id="add-backstory">+ add memory</button><button class="primary" id="save-backstory">Save backstory</button><span class="status" id="status-backstory"></span></div></section>
+</div>
+<div>
+  <section class="panel">
+    <div class="bar" style="margin-top:0"><b>Test chat</b><span class="status">uses the saved content</span><span style="flex:1"></span><button id="reset" class="danger">Reset chat</button></div>
+    <div id="chat"></div>
+    <form id="send"><input type="text" id="msg" placeholder="Talk to Rory..." maxlength="300" autocomplete="off"><button class="primary" id="sendBtn">Send</button></form>
+    <div class="flags" id="flags"></div>
+    <details class="debug" id="debug"><summary>Debug: hidden tool calls (<span id="dcount">0</span>), editor only</summary><div id="dbody"></div></details>
+  </section>
+</div>
+</main>
+<script>
+const $=s=>document.querySelector(s); const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const api=async(p,o={})=>{const r=await fetch(p,{headers:{'content-type':'application/json'},credentials:'same-origin',...o});const j=await r.json().catch(()=>({error:r.statusText}));if(!r.ok)throw new Error(j.error||r.status);return j};
+const trail=()=>$('#trail').value; const data={story:[],backstory:[]};
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));['persona','story','backstory'].forEach(t=>$('#tab-'+t).hidden=t!==b.dataset.tab)});
+function flash(el,msg,ok=true){el.textContent=msg;el.style.color=ok?'#080':'#a00';if(ok)setTimeout(()=>el.textContent='',3000)}
+async function loadTrails(sel){const {trails}=await api('/api/trails');$('#trail').innerHTML=trails.map(t=>`<option>${esc(t)}</option>`).join('');if(sel)$('#trail').value=sel;}
+async function loadPersona(){const {persona,path}=await api('/api/persona');$('#p_name').value=persona.displayName;$('#p_open').value=persona.opening.join('\n');$('#p_emiss').value=persona.examineMiss;$('#p_rmiss').value=persona.rememberMiss;$('#p_sys').value=persona.systemPrompt;$('#pstatus').textContent='File: '+path}
+$('#savePersona').onclick=async()=>{try{await api('/api/persona',{method:'PUT',body:JSON.stringify({persona:{displayName:$('#p_name').value,opening:$('#p_open').value.split('\n'),examineMiss:$('#p_emiss').value,rememberMiss:$('#p_rmiss').value,systemPrompt:$('#p_sys').value}})});flash($('#pstatus'),'Saved. Applies to the next message.')}catch(e){flash($('#pstatus'),e.message,false)}};
+const lines=a=>(a||[]).join('\n'), csv=a=>(a||[]).join(', ');
+function entryHtml(kind,e,i){return `<details class="entry" ${e._open?'open':''} data-i="${i}"><summary>${esc(e.id||'(new)')} <small>${esc(e.check||'')}</small>${e.requires?.length?` <small>🔒 ${esc(csv(e.requires))}</small>`:''}</summary>
+<div class="row"><div><label>id</label><input type="text" data-f="id" value="${esc(e.id)}"></div><div><label>check (action + object)</label><input type="text" data-f="check" value="${esc(e.check)}"></div></div>
+<label>example phrasings, one per line (optional)</label><textarea data-f="examples" rows="3">${esc(lines(e.examples))}</textarea>
+<label>response (shown word for word)</label><textarea data-f="text" rows="3">${esc(e.text)}</textarea>
+<label>locked response (when requires isn't met; optional)</label><textarea data-f="locked_text" rows="2">${esc(e.locked_text)}</textarea>
+<div class="row"><div><label>requires flags (comma separated)</label><input type="text" data-f="requires" value="${esc(csv(e.requires))}"></div><div><label>sets flags (comma separated)</label><input type="text" data-f="sets" value="${esc(csv(e.sets))}"></div></div>
+<div class="bar"><button class="danger" data-del="${i}">Delete</button></div></details>`}
+function readList(kind){return [...document.querySelectorAll('#list-'+kind+' .entry')].map(d=>{const g=f=>d.querySelector(`[data-f="${f}"]`).value;return{id:g('id').trim(),check:g('check'),examples:g('examples').split('\n').map(s=>s.trim()).filter(Boolean),text:g('text'),locked_text:g('locked_text'),requires:g('requires').split(',').map(s=>s.trim()).filter(Boolean),sets:g('sets').split(',').map(s=>s.trim()).filter(Boolean),_open:d.open}})}
+function render(kind){$('#list-'+kind).innerHTML=data[kind].map((e,i)=>entryHtml(kind,e,i)).join('')||'<p class="status">No entries yet.</p>';$('#list-'+kind).querySelectorAll('[data-del]').forEach(b=>b.onclick=ev=>{ev.preventDefault();data[kind]=readList(kind);data[kind].splice(+b.dataset.del,1);render(kind)})}
+async function loadContent(kind){const {file}=await api(`/api/content?trail=${encodeURIComponent(trail())}&kind=${kind}`);data[kind]=file.entries||[];render(kind)}
+for(const kind of ['story','backstory']){
+ $('#add-'+kind).onclick=()=>{data[kind]=readList(kind);data[kind].push({id:'',check:'',text:'',_open:true});render(kind);$('#list-'+kind).lastElementChild.scrollIntoView({behavior:'smooth'})};
+ $('#save-'+kind).onclick=async()=>{const st=$('#status-'+kind);try{data[kind]=readList(kind);const r=await api('/api/content',{method:'PUT',body:JSON.stringify({trail:trail(),kind,entries:data[kind]})});flash(st,`Saved ${r.count} entries.`);render(kind)}catch(e){flash(st,e.message,false)}};
+}
+function renderChat(v){$('#chat').innerHTML=v.events.map(e=>`<div class="m ${e.kind}">${esc(e.text)}</div>`).join('');$('#chat').scrollTop=1e9;
+ $('#flags').textContent='Flags: '+((v.flags||[]).join(', ')||'none')+` · turns: ${v.turns}`;$('#dcount').textContent=v.debug.length;
+ $('#dbody').innerHTML=v.debug.length?`<table><tr><th>#</th><th>tool</th><th>Rory's action</th><th>matched</th><th>via</th><th>result</th><th>sets</th></tr>${v.debug.slice().reverse().map(d=>`<tr><td>${d.turn}</td><td>${d.tool}</td><td>${esc(d.action)}</td><td>${esc(d.matched_id??'none')}</td><td>${d.method}${d.classifier_ms?` ${d.classifier_ms}ms`:''}</td><td class="${d.outcome}">${d.outcome}</td><td>${esc(csv(d.sets))}</td></tr>`).join('')}</table>`:'<p class="status">No tool calls yet.</p>'}
+async function loadChat(){renderChat(await api(`/api/chat?trail=${encodeURIComponent(trail())}`))}
+$('#reset').onclick=async()=>renderChat(await api('/api/chat/reset',{method:'POST',body:JSON.stringify({trail:trail()})}));
+$('#send').onsubmit=async ev=>{ev.preventDefault();const t=$('#msg').value.trim();if(!t)return;$('#msg').value='';$('#sendBtn').disabled=true;
+ $('#chat').insertAdjacentHTML('beforeend',`<div class="m player">${esc(t)}</div><div class="m agent" id="typing">...</div>`);$('#chat').scrollTop=1e9;
+ try{const r=await api('/api/chat/send',{method:'POST',body:JSON.stringify({trail:trail(),message:t})});renderChat(r);$('#hstatus').textContent=r.turn?`last turn ${r.turn.latency_ms} ms · ${r.turn.usage.model_calls} model + ${r.turn.usage.classifier_calls} classifier calls · ${r.turn.model}`:''}
+ catch(e){$('#typing')?.remove();$('#chat').insertAdjacentHTML('beforeend',`<div class="m system">${esc(e.message)}</div>`)} finally{$('#sendBtn').disabled=false;$('#msg').focus()}};
+$('#trail').onchange=()=>{loadContent('story');loadContent('backstory');loadChat()};
+$('#newTrail').onclick=async()=>{const n=prompt('New trail ref (letters, numbers, - or _):');if(!n)return;try{await api('/api/trails',{method:'POST',body:JSON.stringify({trail:n})});await loadTrails(n);$('#trail').onchange()}catch(e){alert(e.message)}};
+(async()=>{await loadTrails();await loadPersona();$('#trail').onchange()})();
+</script></body></html>
