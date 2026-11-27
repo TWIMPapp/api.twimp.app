@@ -2,37 +2,47 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 process.env.AGENT_CONTENT_DIR = path.join(process.cwd(), 'src/data/agent-content');
+process.env.AGENT_MODEL_PROVIDER = 'stub'; // never call the classifier from unit tests
 const { AgentContentService: S } = await import('./AgentContentService.ts');
 
+S.classify = async () => ({ id: null, ms: 0 });
 const story = S.load('miab-rory-local-test', 'rory', 'story');
 const back = S.load('miab-rory-local-test', 'rory', 'backstory');
+const byId = (f: any, id: string) => f.entries.find((e: any) => e.id === id);
 
 test('normalise strips case, spacing, punctuation and leading articles', () => {
     assert.equal(S.normalise('  The   LID! '), 'lid');
     assert.equal(S.normalise('a latch'), 'latch');
 });
 
-test('examine hit returns text verbatim, alias works, miss says nothing there', () => {
-    const r = S.lookup(story, 'the walls', [], 'nothing there');
-    assert.equal(r.hit, true);
-    assert.ok(r.text.startsWith('Rough planks'));
-    assert.equal(S.lookup(story, 'Ceiling', [], 'nothing there').entry, 'lid');
-    assert.deepEqual(S.lookup(story, 'ceiling fan', [], 'nothing there'), { hit: false, locked: false, text: 'nothing there', setFlags: [] });
+test('ids are unique and every entry has check + text', () => {
+    for (const f of [story, back]) {
+        const ids = f!.entries.map((e: any) => e.id);
+        assert.equal(new Set(ids).size, ids.length);
+        for (const e of f!.entries) assert.ok(e.check && e.text, e.id);
+    }
+});
+
+test('exact fast path matches check or example only', () => {
+    assert.equal(S.exactMatch(story, 'Can you see anything?')?.id, 'look_around');
+    assert.equal(S.exactMatch(story, 'check your pockets')?.id, 'pockets_contents');
+    assert.equal(S.exactMatch(story, 'what are you wearing')?.id, 'clothing');
+    assert.equal(S.exactMatch(story, 'is there anything written on the back of your phone')?.id, 'phone_back');
+    assert.equal(S.exactMatch(story, 'ceiling fan'), undefined);
 });
 
 test('gated chain: tapping -> latch -> van memory', () => {
-    assert.equal(S.lookup(story, 'latch', [], 'nothing there').locked, true);
-    assert.equal(S.lookup(back, 'van', [], "I can't remember").locked, true);
-    const tap = S.lookup(story, 'tapping', [], 'nothing there');
-    assert.deepEqual(tap.setFlags, ['heard_tap']);
-    const latch = S.lookup(story, 'latch', ['heard_tap'], 'nothing there');
+    assert.equal(S.gate(byId(story, 'latch'), [], 'nothing there').locked, true);
+    assert.equal(S.gate(byId(back, 'van'), [], "I can't remember").locked, true);
+    assert.deepEqual(S.gate(byId(story, 'tapping'), [], 'nothing there').setFlags, ['heard_tap']);
+    const latch = S.gate(byId(story, 'latch'), ['heard_tap'], 'nothing there');
     assert.equal(latch.hit, true);
     assert.deepEqual(latch.setFlags, ['latch_open']);
-    const van = S.lookup(back, 'van', ['heard_tap', 'latch_open'], "I can't remember");
-    assert.equal(van.hit, true);
-    assert.ok(van.text.startsWith('A white van'));
+    assert.ok(S.gate(byId(back, 'van'), ['heard_tap', 'latch_open'], "I can't remember").text.startsWith('A white van'));
 });
 
-test('remember miss', () => {
-    assert.equal(S.lookup(back, 'family', [], "I can't remember").text, "I can't remember");
+test('miss returns the miss text', async () => {
+    const r = await S.lookup(back, 'remember my family', [], "I can't remember", { trailRef: 't', agentId: 'rory', kind: 'backstory' });
+    assert.equal(r.text, "I can't remember");
+    assert.equal(r.hit, false);
 });

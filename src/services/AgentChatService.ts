@@ -2,7 +2,7 @@
 // The client only ever sends the player's text. The agent id, trail content,
 // flags and history are all resolved here from the session.
 import { getAgent } from '../agents/registry';
-import { AgentChatState, AgentDefinition, ChatEvent } from '../agents/types';
+import { AgentChatState, AgentDefinition, ChatEvent, ToolDebug } from '../agents/types';
 import { checkEnd, moderateAgentOutput, moderatePlayerInput } from '../agents/hooks';
 import { runModelTurn } from '../agents/model';
 import { AgentContentService } from './AgentContentService';
@@ -10,30 +10,35 @@ import { AgentChatStore } from './AgentChatStore';
 import { SessionService, GameSession } from './SessionService';
 import { TrailService } from './TrailService';
 import { addFlags, getFlags } from '../utils/sessionFlags';
+import { classifyAction } from '../agents/classifier';
+
+AgentContentService.classify = classifyAction;
 
 const MAX_TOOL_ROUNDS = 3;
 const MAX_TOKENS = 300;
 
+const actionSchema = (example: string) => ({
+    type: 'object',
+    properties: {
+        action: { type: 'string', description: `What you are about to do, as one short first-person sentence with the action and the object, e.g. ${example}` },
+    },
+    required: ['action'],
+});
+
 const TOOLS = [
     {
         name: 'examine',
-        description: 'Feel, touch, listen to, smell or check something in or around the box. Returns exactly what Rory senses. Use the short name of the thing the player asked about.',
-        input_schema: {
-            type: 'object',
-            properties: { target: { type: 'string', description: 'The thing to examine, 1-3 words, e.g. "lid", "walls", "pocket".' } },
-            required: ['target'],
-        },
+        description: 'Use your hands, ears, nose, eyes or the phone to find out about something in or around the box. Returns exactly what you find.',
+        input_schema: actionSchema('"check the wifi settings on my phone", "feel what I\'m wearing", "search inside my pockets".'),
     },
     {
         name: 'remember',
-        description: "Try to remember something from Rory's past. Returns exactly what he recalls, or that he can't remember.",
-        input_schema: {
-            type: 'object',
-            properties: { topic: { type: 'string', description: 'The memory topic, 1-3 words, e.g. "last night", "van", "work".' } },
-            required: ['topic'],
-        },
+        description: "Try to remember something from your past. Returns exactly what you recall, or that you can't remember.",
+        input_schema: actionSchema('"try to remember how I got here", "remember what I do for work".'),
     },
 ];
+
+const TOOL_REMINDER = '(The player has just read this. React briefly in character, under 30 words, in your own words. Do not repeat or paraphrase the details. Add no new facts. Never mention checking mechanics.)';
 
 const newId = () => Math.random().toString(36).slice(2, 11);
 const event = (kind: ChatEvent['kind'], text: string, extra: Partial<ChatEvent> = {}): ChatEvent =>
@@ -45,6 +50,8 @@ interface Located {
     position: number;
     task: any;
 }
+
+export interface TurnUsage { input_tokens: number; output_tokens: number; model_calls: number; classifier_calls: number; classifier_ms: number }
 
 export interface AgentChatResponse {
     ok: boolean;
@@ -58,6 +65,107 @@ export interface AgentChatResponse {
     end_reason?: string;
     provider?: string;
     model?: string;
+    usage?: TurnUsage;
+    latency_ms?: number;
+    /** Editor sandbox only. Never set on the player endpoint. */
+    debug?: ToolDebug[];
+}
+
+export function newChatState(userId: string, trailRef: string, agent: AgentDefinition, position: number): AgentChatState {
+    return {
+        userId, trailRef, agentId: agent.id, position,
+        events: agent.opening.map(t => event('agent', t)),
+        // Seed the model history with the opening so it knows what it already said.
+        modelMessages: [
+            { role: 'user', content: '[The player has just picked up the phone.]' },
+            { role: 'assistant', content: agent.opening.join('\n') },
+        ],
+        playerTurns: 0,
+        startedAt: Date.now(),
+        debug: [],
+    };
+}
+
+/**
+ * One player message -> Rory's reply, with examine/remember resolved.
+ * Mutates `chat` (events, modelMessages, playerTurns, debug). Flags are read
+ * and written through the callbacks so game sessions and the editor sandbox
+ * can store them differently.
+ */
+export async function runAgentTurn(opts: {
+    agent: AgentDefinition;
+    trailRef: string;
+    chat: AgentChatState;
+    text: string;
+    getFlags: () => string[];
+    addFlags: (f: string[]) => string[];
+}): Promise<{ ok: true; newEvents: ChatEvent[]; debug: ToolDebug[]; usage: TurnUsage; provider: string; model: string; latency_ms: number } | { ok: false; message: string }> {
+    const { agent, trailRef, chat } = opts;
+    const newEvents: ChatEvent[] = [event('player', opts.text)];
+    const debug: ToolDebug[] = [];
+    chat.playerTurns += 1;
+    const messages = [...chat.modelMessages, { role: 'user', content: opts.text }];
+    const story = AgentContentService.load(trailRef, agent.id, 'story');
+    const backstory = AgentContentService.load(trailRef, agent.id, 'backstory');
+    let provider = '';
+    let model = '';
+    const t0 = Date.now();
+    const usage: TurnUsage = { input_tokens: 0, output_tokens: 0, model_calls: 0, classifier_calls: 0, classifier_ms: 0 };
+
+    try {
+        for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+            const r = await runModelTurn({ model: agent.model, system: agent.systemPrompt, messages, tools: TOOLS, maxTokens: MAX_TOKENS });
+            provider = r.provider; model = r.model;
+            usage.model_calls += 1;
+            usage.input_tokens += r.usage?.input_tokens || 0;
+            usage.output_tokens += r.usage?.output_tokens || 0;
+            messages.push({ role: 'assistant', content: r.content });
+
+            const toolResults: any[] = [];
+            for (const block of r.content) {
+                if (block.type === 'text' && block.text?.trim()) {
+                    newEvents.push(event('agent', moderateAgentOutput(block.text.trim())));
+                } else if (block.type === 'tool_use') {
+                    const isExamine = block.name === 'examine';
+                    const kind = isExamine ? 'story' : 'backstory';
+                    const action = String(block.input?.action ?? block.input?.target ?? block.input?.topic ?? '').slice(0, 200);
+                    const res = await AgentContentService.lookup(
+                        isExamine ? story : backstory, action, opts.getFlags(),
+                        isExamine ? agent.examineMiss : agent.rememberMiss,
+                        { trailRef, agentId: agent.id, kind }
+                    );
+                    if (res.method === 'classifier' || (res.method === 'none' && res.classifier_ms)) {
+                        usage.classifier_calls += 1;
+                        usage.classifier_ms += res.classifier_ms || 0;
+                    }
+                    const flagsAfter = res.setFlags.length ? opts.addFlags(res.setFlags) : opts.getFlags();
+                    debug.push({
+                        turn: chat.playerTurns, tool: isExamine ? 'examine' : 'remember', action,
+                        method: res.method, matched_id: res.entry ?? null,
+                        outcome: res.hit ? 'hit' : res.locked ? 'locked' : 'miss',
+                        sets: res.setFlags, flags_after: flagsAfter, classifier_ms: res.classifier_ms,
+                    });
+                    newEvents.push(event('narration', res.text, { tool: isExamine ? 'examine' : 'remember', tool_input: action }));
+                    toolResults.push({ type: 'tool_result', tool_use_id: block.id, content: `${res.text}\n\n${TOOL_REMINDER}` });
+                }
+            }
+            if (!toolResults.length || r.stop_reason !== 'tool_use') break;
+            messages.push({ role: 'user', content: toolResults });
+        }
+    } catch (e: any) {
+        console.error('[AgentChat] model error:', e?.status || '', e?.message || e);
+        chat.playerTurns -= 1; // don't burn the turn or keep a dangling message
+        return { ok: false, message: 'Rory went quiet. Try again in a moment.' };
+    }
+
+    // History must end on an assistant turn for the next request.
+    if (messages[messages.length - 1]?.role === 'user') messages.push({ role: 'assistant', content: '...' });
+    chat.modelMessages = messages;
+    chat.events.push(...newEvents);
+    chat.debug = [...(chat.debug || []), ...debug];
+    const latency_ms = Date.now() - t0;
+    console.log(`[AgentChat] turn ${chat.playerTurns}: ${latency_ms}ms, ${usage.model_calls} call(s) + ${usage.classifier_calls} classifier (${usage.classifier_ms}ms), in ${usage.input_tokens} / out ${usage.output_tokens} tokens`);
+    return { ok: true, newEvents, debug, usage, provider, model, latency_ms };
 }
 
 export class AgentChatService {
@@ -77,17 +185,7 @@ export class AgentChatService {
     private static async loadOrStart(userId: string, trailRef: string, loc: Located): Promise<AgentChatState> {
         const existing = await AgentChatStore.get(userId, trailRef, loc.position);
         if (existing) return existing;
-        const chat: AgentChatState = {
-            userId, trailRef, agentId: loc.agent.id, position: loc.position,
-            events: loc.agent.opening.map(t => event('agent', t)),
-            // Seed the model history with the opening so it knows what it already said.
-            modelMessages: [
-                { role: 'user', content: '[The player has just picked up the phone.]' },
-                { role: 'assistant', content: loc.agent.opening.join('\n') },
-            ],
-            playerTurns: 0,
-            startedAt: Date.now(),
-        };
+        const chat = newChatState(userId, trailRef, loc.agent, loc.position);
         await AgentChatStore.save(chat);
         return chat;
     }
@@ -96,8 +194,9 @@ export class AgentChatService {
         return {
             ok: true,
             agent: { id: loc.agent.id, name: loc.agent.displayName },
-            events: chat.events,
-            new_events: newEvents,
+            // Player view: never expose Rory's hidden action sentences.
+            events: chat.events.map(({ tool_input, ...e }) => e),
+            new_events: newEvents.map(({ tool_input, ...e }) => e),
             turns_left: Math.max(0, loc.agent.maxPlayerTurns - chat.playerTurns),
             max_turns: loc.agent.maxPlayerTurns,
             ended: !!chat.endedAt,
@@ -123,62 +222,15 @@ export class AgentChatService {
         const mod = moderatePlayerInput(rawText);
         if (!mod.allow) return { ...this.view(loc, chat), ok: false, message: mod.reason };
 
-        const newEvents: ChatEvent[] = [event('player', mod.text)];
-        chat.playerTurns += 1;
-        const messages = [...chat.modelMessages, { role: 'user', content: mod.text }];
-
-        const story = AgentContentService.load(trailRef, agent.id, 'story');
-        const backstory = AgentContentService.load(trailRef, agent.id, 'backstory');
-        let flags = getFlags(session);
-        let provider = '';
-        let model = '';
         let sessionDirty = false;
-        const t0 = Date.now();
-        const usage = { input_tokens: 0, output_tokens: 0, model_calls: 0 };
+        const r = await runAgentTurn({
+            agent, trailRef, chat, text: mod.text,
+            getFlags: () => getFlags(session),
+            addFlags: (f) => { sessionDirty = true; return addFlags(session, f); },
+        });
+        if (!r.ok) return { ...this.view(loc, chat), ok: false, message: r.message };
 
-        try {
-            for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-                const r = await runModelTurn({ model: agent.model, system: agent.systemPrompt, messages, tools: TOOLS, maxTokens: MAX_TOKENS });
-                provider = r.provider; model = r.model;
-                usage.model_calls += 1;
-                usage.input_tokens += r.usage?.input_tokens || 0;
-                usage.output_tokens += r.usage?.output_tokens || 0;
-                messages.push({ role: 'assistant', content: r.content });
-
-                const toolResults: any[] = [];
-                for (const block of r.content) {
-                    if (block.type === 'text' && block.text?.trim()) {
-                        newEvents.push(event('agent', moderateAgentOutput(block.text.trim())));
-                    } else if (block.type === 'tool_use') {
-                        const isExamine = block.name === 'examine';
-                        const query = String(isExamine ? block.input?.target : block.input?.topic ?? '');
-                        const res = isExamine
-                            ? AgentContentService.lookup(story, query, flags, agent.examineMiss)
-                            : AgentContentService.lookup(backstory, query, flags, agent.rememberMiss);
-                        if (res.setFlags.length) { flags = addFlags(session, res.setFlags); sessionDirty = true; }
-                        newEvents.push(event('narration', res.text, { tool: isExamine ? 'examine' : 'remember', tool_input: query }));
-                        console.log(`[AgentChat] ${block.name}("${query}") -> ${res.hit ? 'HIT ' + res.entry : res.locked ? 'LOCKED ' + res.entry : 'MISS'}${res.setFlags.length ? ' sets ' + res.setFlags.join(',') : ''}`);
-                        // The model sees the text plus a reminder that the player has already read it,
-                        // which stops Rory restating the narration line by line.
-                        toolResults.push({ type: 'tool_result', tool_use_id: block.id, content: `${res.text}\n\n(The player has just read this as narration. React briefly in character, under 30 words. Do not repeat or paraphrase the details. Add no new facts.)` });
-                    }
-                }
-                if (!toolResults.length || r.stop_reason !== 'tool_use') break;
-                messages.push({ role: 'user', content: toolResults });
-            }
-        } catch (e: any) {
-            console.error('[AgentChat] model error:', e?.status || '', e?.message || e);
-            // Don't burn the turn or keep a dangling user message on failure.
-            chat.playerTurns -= 1;
-            return { ...this.view(loc, chat), ok: false, message: 'Rory went quiet. Try again in a moment.' };
-        }
-
-        // History must end on an assistant turn for the next request.
-        const tail = messages[messages.length - 1];
-        if (tail?.role === 'user') messages.push({ role: 'assistant', content: '...' });
-        chat.modelMessages = messages;
-        chat.events.push(...newEvents);
-
+        const newEvents = r.newEvents;
         const end = checkEnd({ agent, chat, session, position });
         if (end) {
             chat.endedAt = Date.now();
@@ -187,12 +239,10 @@ export class AgentChatService {
             chat.events.push(sys);
             newEvents.push(sys);
         }
-
         await AgentChatStore.save(chat);
         if (sessionDirty) await SessionService.saveSession(session);
-        const latency_ms = Date.now() - t0;
-        console.log(`[AgentChat] turn ${chat.playerTurns}: ${latency_ms}ms, ${usage.model_calls} call(s), in ${usage.input_tokens} / out ${usage.output_tokens} tokens`);
-        return this.view(loc, chat, newEvents, { provider, model, usage, latency_ms });
+        // Player view: no debug.
+        return this.view(loc, chat, newEvents, { provider: r.provider, model: r.model, usage: r.usage, latency_ms: r.latency_ms });
     }
 
     /** Engine hook: an agent step may only advance once its chat has ended. */

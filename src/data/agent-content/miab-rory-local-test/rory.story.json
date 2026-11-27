@@ -1,53 +1,170 @@
 {
   "placeholder": true,
-  "note": "SAMPLE PLACEHOLDER (Bournemouth). Written by Grok Bot only to exercise the prototype. Nadia owns the real story text. Gated chain: tapping -> heard_tap -> latch opens -> latch_open -> gap + van memory.",
+  "note": "SAMPLE CONTENT (Bournemouth test trail). Ross's examples (see, hear, writing, Wi-Fi) plus Grok Bot placeholders. Nadia owns the real story text. Latch chain: listen to the tapping -> heard_tap -> tap back on the latch -> latch_open -> gap + van memory.",
   "entries": [
     {
-      "name": "walls",
-      "aliases": ["wall", "sides", "side", "around me", "box", "around"],
+      "id": "look_around",
+      "check": "look around or try to see anything inside the box",
+      "examples": [
+        "can you see anything",
+        "what can you see",
+        "is it dark in there",
+        "look around"
+      ],
+      "text": "No, it's basically pitch black in here."
+    },
+    {
+      "id": "listen_general",
+      "check": "listen for any sounds around me",
+      "examples": [
+        "can you hear anything",
+        "what can you hear",
+        "listen carefully",
+        "any noises"
+      ],
+      "text": "Yeah, I think I can hear water but I don't know if it's a pipe or a river."
+    },
+    {
+      "id": "writing_inside_box",
+      "check": "look or feel for anything written on the inside of the box",
+      "examples": [
+        "is there anything written inside the box",
+        "any writing on the walls",
+        "feel for words carved in the wood"
+      ],
+      "text": "Not near my head, no. It's not easy to move in here."
+    },
+    {
+      "id": "phone_wifi",
+      "check": "check the Wi-Fi or internet connection settings on my phone",
+      "examples": [
+        "is your phone on wifi",
+        "what network are you connected to",
+        "check the internet connection",
+        "have you got any signal or wifi"
+      ],
+      "text": "The settings on your phone show you're connected to a Wi-Fi network called JDW_MEDIA."
+    },
+    {
+      "id": "phone_back",
+      "check": "look at or feel the back or outside case of my phone",
+      "examples": [
+        "is there anything written on the back of your phone",
+        "turn the phone over",
+        "what does the phone case look like"
+      ],
+      "text": "The back of the phone is smooth, cheap plastic. Nothing written on it that you can feel."
+    },
+    {
+      "id": "clothing",
+      "check": "feel what clothes I'm wearing",
+      "examples": [
+        "what are you wearing",
+        "what clothes have you got on",
+        "are you wearing a coat"
+      ],
+      "text": "Jeans, trainers and a thin work jacket with deep pockets. Not warm enough for this."
+    },
+    {
+      "id": "pockets_contents",
+      "check": "search inside my pockets for anything",
+      "examples": [
+        "check your pockets",
+        "is there anything in your pockets",
+        "empty your pockets",
+        "what's in your jacket pocket"
+      ],
+      "text": "This phone, and a stiff square of paper folded twice. A ticket, maybe. Too dark to read.",
+      "sets": [
+        "found_ticket"
+      ]
+    },
+    {
+      "id": "walls",
+      "check": "feel the walls or sides of the box",
+      "examples": [
+        "feel the walls",
+        "what are the walls like",
+        "touch the sides"
+      ],
       "text": "Rough planks on every side, close enough to touch with your elbows. The wood is damp and splintery. On the left-hand side there is a faint, regular tapping."
     },
     {
-      "name": "tapping",
-      "aliases": ["tap", "taps", "knocking", "knock", "noise", "sound", "sounds", "listen", "left wall", "left side"],
+      "id": "tapping",
+      "check": "listen closely to the tapping on the left wall",
+      "examples": [
+        "listen to the tapping",
+        "what's the tapping",
+        "listen to the left wall"
+      ],
       "text": "Three slow taps, then two quick ones, from just outside the left wall. A pause. Then the same again: three slow, two quick.",
-      "sets": ["heard_tap"]
+      "sets": [
+        "heard_tap"
+      ]
     },
     {
-      "name": "lid",
-      "aliases": ["top", "roof", "ceiling", "above", "up"],
+      "id": "lid",
+      "check": "feel the lid or top of the box above me",
+      "examples": [
+        "feel above you",
+        "is there anything above you",
+        "touch the lid",
+        "feel the ceiling"
+      ],
       "text": "The lid is a hand's width above your face. Rough boards, nailed tight. Near your right hand there is a cold metal latch.",
-      "sets": ["found_latch"]
+      "sets": [
+        "found_latch"
+      ]
     },
     {
-      "name": "latch",
-      "aliases": ["metal latch", "lock", "catch", "clasp"],
+      "id": "latch",
+      "check": "try to open the latch, or tap a signal on the latch",
+      "examples": [
+        "try the latch",
+        "open the latch",
+        "tap it back on the latch",
+        "push the latch"
+      ],
+      "requires": [
+        "heard_tap"
+      ],
       "locked_text": "A cold metal latch. It won't move at all, as if something is holding it from the outside.",
       "text": "You tap the latch back: three slow, two quick. Something on the outside clicks. The latch shifts a few millimetres and a thin cold draught slips in around it. It smells of salt and diesel.",
-      "requires": ["heard_tap"],
-      "sets": ["latch_open"]
+      "sets": [
+        "latch_open"
+      ]
     },
     {
-      "name": "gap",
-      "aliases": ["draught", "draft", "crack", "opening", "outside", "light"],
+      "id": "gap",
+      "check": "look or feel through the gap by the latch",
+      "examples": [
+        "can you feel a draught",
+        "look through the gap",
+        "what's outside the gap"
+      ],
+      "requires": [
+        "latch_open"
+      ],
       "locked_text": "No gaps. Just wood, everywhere.",
-      "text": "Through the gap by the latch: a sliver of orange streetlight, the hiss of waves, and gulls arguing somewhere above.",
-      "requires": ["latch_open"]
+      "text": "Through the gap by the latch: a sliver of orange streetlight, the hiss of waves, and gulls arguing somewhere above."
     },
     {
-      "name": "pocket",
-      "aliases": ["pockets", "jacket", "jeans", "coat"],
-      "text": "This phone, and a stiff square of paper folded twice. A ticket, maybe. Too dark to read.",
-      "sets": ["found_ticket"]
-    },
-    {
-      "name": "floor",
-      "aliases": ["bottom", "ground", "under me", "beneath"],
+      "id": "floor",
+      "check": "feel the floor of the box beneath me",
+      "examples": [
+        "feel the floor",
+        "what's under you"
+      ],
       "text": "Damp wood, gritty with sand. Every so often it trembles with a low rumble, like something heavy driving past."
     },
     {
-      "name": "smell",
-      "aliases": ["air", "sniff", "smells", "scent"],
+      "id": "smell",
+      "check": "smell the air in the box",
+      "examples": [
+        "what can you smell",
+        "sniff the air",
+        "does it smell of anything"
+      ],
       "text": "Salt, wet rope, old engine oil. And, very faintly, vinegar."
     }
   ]

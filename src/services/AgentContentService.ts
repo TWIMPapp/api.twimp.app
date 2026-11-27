@@ -1,27 +1,40 @@
-// Deterministic lookups for agent tools (examine / remember).
-// The model only chooses WHEN to call these; the text returned is fixed,
-// written by the story owner, and shown to the player verbatim.
+// examine / remember lookups for agent steps.
+//  1. Rory states his intended action as a short sentence.
+//  2. Fast path: exact (normalised) match against an entry's check/examples.
+//  3. Otherwise a tiny classifier call (no persona, no history, never sees the
+//     response text) picks exactly one entry id or "none".
+//  4. Deterministic flag gating; the entry text is shown to the player verbatim.
 import fs from 'fs';
 import path from 'path';
 import type { AgentContentEntry, AgentContentFile } from '../agents/types';
+import type { ClassifyResult } from '../agents/classifier';
 
 export type ContentKind = 'story' | 'backstory';
 
 // Prototype store: server-side JSON files, never served to the client.
 //   src/data/agent-content/<trail_ref>/<agent_id>.<kind>.json
 // Later phase: a private Supabase table (service-role only), same shape.
-const CONTENT_DIR = process.env.AGENT_CONTENT_DIR || path.join(process.cwd(), 'src/data/agent-content');
+export const CONTENT_DIR = process.env.AGENT_CONTENT_DIR || path.join(process.cwd(), 'src/data/agent-content');
+const MATCH_LOG = process.env.AGENT_MATCH_LOG || path.join(process.cwd(), 'src/data/agent-sessions/match-log.jsonl');
 
 export interface LookupResult {
     hit: boolean;
-    /** True when the name matched but requirements weren't met. */
+    /** True when an entry matched but its requirements weren't met. */
     locked: boolean;
     text: string;
     entry?: string;
     setFlags: string[];
+    method: 'exact' | 'classifier' | 'none';
+    classifier_ms?: number;
 }
 
+const safe = (s: string) => s.replace(/[^a-z0-9_-]/gi, '_');
+
 export class AgentContentService {
+    /** Wired to agents/classifier by AgentChatService; swappable in unit tests. */
+    static classify: (action: string, entries: AgentContentEntry[]) => Promise<ClassifyResult> =
+        async () => ({ id: null, ms: 0, error: 'classifier not wired' });
+
     static normalise(input: string): string {
         return String(input ?? '')
             .toLowerCase()
@@ -32,10 +45,12 @@ export class AgentContentService {
             .trim();
     }
 
+    static filePath(trailRef: string, agentId: string, kind: ContentKind): string {
+        return path.join(CONTENT_DIR, safe(trailRef), `${safe(agentId)}.${kind}.json`);
+    }
+
     static load(trailRef: string, agentId: string, kind: ContentKind): AgentContentFile | null {
-        const safeTrail = trailRef.replace(/[^a-z0-9_-]/gi, '_');
-        const safeAgent = agentId.replace(/[^a-z0-9_-]/gi, '_');
-        const file = path.join(CONTENT_DIR, safeTrail, `${safeAgent}.${kind}.json`);
+        const file = this.filePath(trailRef, agentId, kind);
         if (!fs.existsSync(file)) return null;
         try {
             return JSON.parse(fs.readFileSync(file, 'utf8')) as AgentContentFile;
@@ -45,34 +60,66 @@ export class AgentContentService {
         }
     }
 
-    static lookup(
-        file: AgentContentFile | null,
-        query: string,
-        flags: string[],
-        missText: string
-    ): LookupResult {
-        const q = this.normalise(query);
-        const miss: LookupResult = { hit: false, locked: false, text: missText, setFlags: [] };
-        if (!file || !q) return miss;
+    static save(trailRef: string, agentId: string, kind: ContentKind, data: AgentContentFile): void {
+        const file = this.filePath(trailRef, agentId, kind);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
+    }
 
-        const matches = (e: AgentContentEntry) =>
-            [e.name, ...(e.aliases || [])].some(n => this.normalise(n) === q);
+    static listTrails(): string[] {
+        if (!fs.existsSync(CONTENT_DIR)) return [];
+        return fs.readdirSync(CONTENT_DIR, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name).sort();
+    }
 
-        // Several entries may share a name with different gates (e.g. "latch"
-        // before and after it opens). Prefer the last unlocked one in file order.
-        const candidates = file.entries.filter(matches);
-        if (!candidates.length) return miss;
+    /** Exact (normalised) match on check or examples. */
+    static exactMatch(file: AgentContentFile | null, action: string): AgentContentEntry | undefined {
+        const q = this.normalise(action);
+        if (!file || !q) return undefined;
+        return file.entries.find(e => [e.check, ...(e.examples || [])].some(n => this.normalise(n) === q));
+    }
 
+    /** Pure gating step (deterministic, unit-tested). */
+    static gate(entry: AgentContentEntry | undefined, flags: string[], missText: string): Omit<LookupResult, 'method'> {
+        if (!entry) return { hit: false, locked: false, text: missText, setFlags: [] };
         const have = new Set(flags);
-        const unlocked = candidates.filter(e => (e.requires || []).every(f => have.has(f)));
-        if (unlocked.length) {
-            const e = unlocked[unlocked.length - 1];
-            return { hit: true, locked: false, text: e.text, entry: e.name, setFlags: e.sets || [] };
+        if ((entry.requires || []).every(f => have.has(f))) {
+            return { hit: true, locked: false, text: entry.text, entry: entry.id, setFlags: entry.sets || [] };
         }
-        const lockedWithText = candidates.find(e => e.locked_text);
-        if (lockedWithText) {
-            return { hit: false, locked: true, text: lockedWithText.locked_text!, entry: lockedWithText.name, setFlags: [] };
+        if (entry.locked_text) return { hit: false, locked: true, text: entry.locked_text, entry: entry.id, setFlags: [] };
+        return { hit: false, locked: false, text: missText, entry: entry.id, setFlags: [] };
+    }
+
+    static async lookup(
+        file: AgentContentFile | null,
+        action: string,
+        flags: string[],
+        missText: string,
+        logCtx: { trailRef: string; agentId: string; kind: ContentKind }
+    ): Promise<LookupResult> {
+        let entry = this.exactMatch(file, action);
+        let method: LookupResult['method'] = entry ? 'exact' : 'none';
+        let classifier_ms: number | undefined;
+        if (!entry && file?.entries.length && this.normalise(action)) {
+            const c = await this.classify(action, file.entries);
+            classifier_ms = c.ms;
+            if (c.id) {
+                entry = file.entries.find(e => e.id === c.id);
+                method = 'classifier';
+            } else {
+                method = 'none';
+            }
         }
-        return miss;
+        const res = { ...this.gate(entry, flags, missText), method, classifier_ms };
+        this.log({ ...logCtx, action, method, matched_id: entry?.id ?? null, outcome: res.hit ? 'hit' : res.locked ? 'locked' : 'miss', classifier_ms });
+        return res;
+    }
+
+    static log(row: Record<string, any>): void {
+        const line = { at: new Date().toISOString(), ...row };
+        console.log(`[AgentMatch] ${row.kind} "${row.action}" -> ${row.matched_id ?? 'none'} (${row.method}${row.classifier_ms ? `, ${row.classifier_ms}ms` : ''}) ${row.outcome}`);
+        try {
+            fs.mkdirSync(path.dirname(MATCH_LOG), { recursive: true });
+            fs.appendFileSync(MATCH_LOG, JSON.stringify(line) + '\n');
+        } catch { /* read-only FS (Vercel): console log only */ }
     }
 }

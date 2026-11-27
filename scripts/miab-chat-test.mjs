@@ -13,7 +13,7 @@ const arrive = await post('/awty', { lat: 50.7166, lng: -1.8757, accuracy: 5 });
 let n = await post('/next', {}); // information -> agent
 if (n?.task?.type !== 'agent') { console.error('did not reach agent step', JSON.stringify(play), JSON.stringify(arrive), JSON.stringify(n)); process.exit(1); }
 const label = { player: 'PLAYER', agent: 'RORY', narration: 'NARRATION', system: 'SYSTEM' };
-const fmt = e => `**${label[e.kind]}${e.tool ? ` (${e.tool}: "${e.tool_input}")` : ''}:** ${e.text}`;
+const fmt = e => `**${label[e.kind]}${e.tool ? ` (${e.tool})` : ''}:** ${e.text}`;
 const h = await post('/agent-chat', { action: 'history' });
 const lines = [`# Transcript: ${user}`, '', `Trail: \`${TRAIL}\``, '', ...h.events.map(fmt)];
 let meta = '';
