@@ -5,60 +5,39 @@
     {
       "id": "name",
       "check": "remember my own name",
+      "text": "Rory.",
       "examples": [
         "what's your name",
         "who are you"
-      ],
-      "text": "Rory. Definitely Rory. The surname is right there and it won't come."
+      ]
     },
     {
       "id": "last_night",
       "check": "remember what happened last night before I woke up here",
+      "text": "Umm... I had finished work and was driving home to Corfe Mullen but I needed something from the shop.  What was it?  Onion.  Yeah that was it.  So I tried to park outside but I couldn't get a space so I turned left behind the Wetherspoons and parked up that road, quite far up.  Walked down to the Tesco's, got the onion, oh and a bottle of wine.  Walked back to the car I think.  Yeah, I remember opening the back door and putting the wine on the back seat.  And then... I don't remember anything after that.",
       "examples": [
         "what happened last night",
         "what's the last thing you remember",
         "how did you get here"
-      ],
-      "text": "Chips on the seafront. The pier all lit up. Someone bumped my shoulder and said sorry, mate. Then nothing."
+      ]
     },
     {
       "id": "work",
       "check": "remember what I do for work",
+      "text": "Marketing, I do website optimisation, write ads, blog content, that sort of thing.",
       "examples": [
         "what's your job",
         "what do you do"
-      ],
-      "text": "Arcade machines. I fix the old coin-pushers on the pier. I think that's right."
-    },
-    {
-      "id": "van",
-      "check": "remember being in a van or vehicle, or the engine smell",
-      "examples": [
-        "do you remember a van",
-        "think about the engine smell",
-        "were you driven somewhere"
-      ],
-      "requires": [
-        "latch_open"
-      ],
-      "locked_text": "There's something about an engine... it slides away before I can hold it.",
-      "text": "A white van. Sand on the floor of it. Someone in the front humming the same three notes over and over. They said the pier closes at six.",
-      "sets": [
-        "remembered_van"
       ]
     },
     {
-      "id": "ticket",
-      "check": "remember where the ticket in my pocket came from",
+      "id": "last_person",
+      "check": "remember the last person I spoke to",
+      "text": "Umm... the girl at Tesco's I guess.  There was a guy stood outside of spoons smoking who looked a bit weird but I don't think he even looked at me.",
       "examples": [
-        "what's the ticket",
-        "where's the ticket from"
-      ],
-      "requires": [
-        "found_ticket"
-      ],
-      "locked_text": "What ticket?",
-      "text": "A pier ticket. I always keep them. I don't know why I'd have one from last night if I was working."
+        "Who was the last person you spoke to?",
+        "Who did you see last?"
+      ]
     }
   ]
 }

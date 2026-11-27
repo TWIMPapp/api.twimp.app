@@ -16,7 +16,7 @@
     {
       "id": "listen_general",
       "check": "listen for any sounds around me",
-      "text": "Yeah, I think I can hear water but I don't know if it's a pipe or a river.",
+      "text": "Not at the moment but I swear I heard a car earlier",
       "examples": [
         "can you hear anything",
         "what can you hear",
@@ -48,7 +48,7 @@
     {
       "id": "phone_back",
       "check": "look at or feel the back or outside case of my phone",
-      "text": "The back of the phone is smooth, cheap plastic. Nothing written on it that you can feel.",
+      "text": "The back of the phone is smooth, cheap plastic. Wait, yes there's two icons.  The first looks like a golf ball and the second is a short chain",
       "examples": [
         "is there anything written on the back of your phone",
         "turn the phone over",
@@ -58,7 +58,7 @@
     {
       "id": "clothing",
       "check": "feel what clothes I'm wearing",
-      "text": "Jeans, trainers and a thin work jacket with deep pockets. Not warm enough for this.",
+      "text": "Jeans, trainers, a t-shirt and a thin work jacket. How is that relevant!?",
       "examples": [
         "what are you wearing",
         "what clothes have you got on",
@@ -68,7 +68,7 @@
     {
       "id": "pockets_contents",
       "check": "search inside my pockets for anything",
-      "text": "This phone, and a stiff square of paper folded twice. A ticket, maybe. Too dark to read.",
+      "text": "Yes!! Err... it's cardboard, no wait, 4 pieces.  Hold on, I can't read them without my phone.  There's M, XX and 14 and FL. What does that mean!?",
       "examples": [
         "check your pockets",
         "is there anything in your pockets",
@@ -82,7 +82,7 @@
     {
       "id": "walls",
       "check": "feel the walls or sides of the box",
-      "text": "Rough planks on every side, close enough to touch with your elbows. The wood is damp and splintery. On the left-hand side there is a faint, regular tapping.",
+      "text": "Rough planks on every side, close enough to touch with your elbows. The wood is dry, not much else to say.",
       "examples": [
         "feel the walls",
         "what are the walls like",
@@ -90,22 +90,9 @@
       ]
     },
     {
-      "id": "tapping",
-      "check": "listen closely to the tapping on the left wall",
-      "text": "Three slow taps, then two quick ones, from just outside the left wall. A pause. Then the same again: three slow, two quick.",
-      "examples": [
-        "listen to the tapping",
-        "what's the tapping",
-        "listen to the left wall"
-      ],
-      "sets": [
-        "heard_tap"
-      ]
-    },
-    {
       "id": "lid",
       "check": "feel the lid or top of the box above me",
-      "text": "The lid is a hand's width above your face. Rough boards, nailed tight. Near your right hand there is a cold metal latch.",
+      "text": "Err... nothing, same as the walls.  Can't see any way to open it, can't even feel a seam.",
       "examples": [
         "feel above you",
         "is there anything above you",
@@ -117,41 +104,9 @@
       ]
     },
     {
-      "id": "latch",
-      "check": "try to open the latch, or tap a signal on the latch",
-      "text": "You tap the latch back: three slow, two quick. Something on the outside clicks. The latch shifts a few millimetres and a thin cold draught slips in around it. It smells of salt and diesel.",
-      "examples": [
-        "try the latch",
-        "open the latch",
-        "tap it back on the latch",
-        "push the latch"
-      ],
-      "locked_text": "A cold metal latch. It won't move at all, as if something is holding it from the outside.",
-      "requires": [
-        "heard_tap"
-      ],
-      "sets": [
-        "latch_open"
-      ]
-    },
-    {
-      "id": "gap",
-      "check": "look or feel through the gap by the latch",
-      "text": "Through the gap by the latch: a sliver of orange streetlight, the hiss of waves, and gulls arguing somewhere above.",
-      "examples": [
-        "can you feel a draught",
-        "look through the gap",
-        "what's outside the gap"
-      ],
-      "locked_text": "No gaps. Just wood, everywhere.",
-      "requires": [
-        "latch_open"
-      ]
-    },
-    {
       "id": "floor",
       "check": "feel the floor of the box beneath me",
-      "text": "Damp wood, gritty with sand. Every so often it trembles with a low rumble, like something heavy driving past.",
+      "text": "Nothing, wood is a little more splintery, dusty, maybe sandy.",
       "examples": [
         "feel the floor",
         "what's under you"
@@ -160,7 +115,7 @@
     {
       "id": "smell",
       "check": "smell the air in the box",
-      "text": "Salt, wet rope, old engine oil. And, very faintly, vinegar.",
+      "text": "I don't know, just stale wood smell, maybe a bit of diesel?",
       "examples": [
         "what can you smell",
         "sniff the air",
