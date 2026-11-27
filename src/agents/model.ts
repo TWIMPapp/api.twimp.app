@@ -38,6 +38,9 @@ export async function runModelTurn(req: ModelTurnRequest): Promise<ModelTurnResp
         system: req.system,
         messages: req.messages,
         tools: req.tools,
+        // Rory's replies are tiny; adaptive thinking was silently spending most of
+        // the output budget (and cut replies off mid tool call). Opt in with AGENT_THINKING=1.
+        ...(process.env.AGENT_THINKING === '1' ? {} : { thinking: { type: 'disabled' } }),
     });
     return { content: r.content, stop_reason: r.stop_reason, provider: 'anthropic', model: r.model || req.model, usage: { input_tokens: r.usage?.input_tokens || 0, output_tokens: r.usage?.output_tokens || 0 } };
 }

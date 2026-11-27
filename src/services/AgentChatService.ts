@@ -15,7 +15,10 @@ import { classifyAction } from '../agents/classifier';
 AgentContentService.classify = classifyAction;
 
 const MAX_TOOL_ROUNDS = 3;
-const MAX_TOKENS = 300;
+// Safety net only: replies are a sentence or two (thinking is disabled in model.ts).
+const MAX_TOKENS = Number(process.env.AGENT_MAX_TOKENS || 600);
+const FALLBACK_LINES = ["Sorry. Signal's bad. Say that again?", "Sorry... say that again?", "What? I didn't catch that."];
+const fallbackLine = () => FALLBACK_LINES[Math.floor(Math.random() * FALLBACK_LINES.length)];
 
 const actionSchema = (example: string) => ({
     type: 'object',
@@ -45,6 +48,51 @@ const TOOL_REMINDER = '(The player has just read this word for word. Do not repe
 const MISS_REMINDER = '(The player has just read this. You found nothing that answers what you were trying to find. Say so in as few words as you can, tied to what you were looking for, e.g. "Nothing written down here either." Do not describe the place, invent anything, guess, or conclude anything from not finding it (finding no injury does not mean you are unhurt). Do not ask the player what is there; they cannot see inside your box.)';
 const REMEMBER_REMINDER = '(Only you know this memory: the player has NOT seen it. Tell them the gist in your own words, as briefly as you can: one word if that covers it (e.g. "Rory."), never more than two short sentences. Add nothing that is not in it. No pleading, no tacked-on question.)';
 const REMEMBER_MISS_REMINDER = '(You can\'t remember. The player has NOT seen this. Say so in a few words, in your own way. Do not guess or invent a memory.)';
+
+/**
+ * Make a saved model history valid for the next request:
+ * - drop thinking blocks (thinking is off; old chats may contain them);
+ * - drop any tool_use that has no matching tool_result in the very next user
+ *   message (e.g. a reply cut off at max_tokens), and orphan tool_results;
+ * - replace emptied messages with a short placeholder, merge same-role runs.
+ * Pure; returns a new array.
+ */
+export function sanitizeHistory(input: any[]): any[] {
+    const msgs = (input || []).map(m => ({ ...m, content: Array.isArray(m.content) ? [...m.content] : m.content }));
+    for (let i = 0; i < msgs.length; i++) {
+        const m = msgs[i];
+        if (!Array.isArray(m.content)) continue;
+        if (m.role === 'assistant') {
+            m.content = m.content.filter((b: any) => b.type !== 'thinking' && b.type !== 'redacted_thinking');
+            const next = msgs[i + 1];
+            const resultIds = new Set(Array.isArray(next?.content) && next.role === 'user'
+                ? next.content.filter((b: any) => b.type === 'tool_result').map((b: any) => b.tool_use_id) : []);
+            m.content = m.content.filter((b: any) => b.type !== 'tool_use' || resultIds.has(b.id));
+        } else if (m.role === 'user') {
+            const prev = msgs[i - 1];
+            const useIds = new Set(Array.isArray(prev?.content) ? prev.content.filter((b: any) => b.type === 'tool_use').map((b: any) => b.id) : []);
+            m.content = m.content.filter((b: any) => b.type !== 'tool_result' || useIds.has(b.tool_use_id));
+        }
+    }
+    // Second pass: tool_results whose tool_use was removed above.
+    for (let i = 1; i < msgs.length; i++) {
+        const m = msgs[i], prev = msgs[i - 1];
+        if (m.role !== 'user' || !Array.isArray(m.content)) continue;
+        const useIds = new Set(Array.isArray(prev?.content) ? prev.content.filter((b: any) => b.type === 'tool_use').map((b: any) => b.id) : []);
+        m.content = m.content.filter((b: any) => b.type !== 'tool_result' || useIds.has(b.tool_use_id));
+    }
+    const out: any[] = [];
+    for (const m of msgs) {
+        const empty = Array.isArray(m.content) ? !m.content.length : !String(m.content ?? '').trim();
+        const msg = empty ? { role: m.role, content: m.role === 'assistant' ? '...' : '(no message)' } : m;
+        const last = out[out.length - 1];
+        if (last && last.role === msg.role) {
+            const asBlocks = (c: any) => Array.isArray(c) ? c : [{ type: 'text', text: String(c) }];
+            last.content = [...asBlocks(last.content), ...asBlocks(msg.content)];
+        } else out.push(msg);
+    }
+    return out;
+}
 
 const newId = () => Math.random().toString(36).slice(2, 11);
 const event = (kind: ChatEvent['kind'], text: string, extra: Partial<ChatEvent> = {}): ChatEvent =>
@@ -110,7 +158,9 @@ export async function runAgentTurn(opts: {
     const newEvents: ChatEvent[] = [event('player', opts.text)];
     const debug: ToolDebug[] = [];
     chat.playerTurns += 1;
-    const messages = [...chat.modelMessages, { role: 'user', content: opts.text }];
+    let base = sanitizeHistory(chat.modelMessages);
+    if (base[base.length - 1]?.role === 'user') base.push({ role: 'assistant', content: '...' });
+    const messages = [...base, { role: 'user', content: opts.text }];
     const story = AgentContentService.load(trailRef, agent.id, 'story');
     const backstory = AgentContentService.load(trailRef, agent.id, 'backstory');
     let provider = '';
@@ -129,16 +179,29 @@ export async function runAgentTurn(opts: {
             usage.model_calls += 1;
             usage.input_tokens += r.usage?.input_tokens || 0;
             usage.output_tokens += r.usage?.output_tokens || 0;
-            messages.push({ role: 'assistant', content: r.content });
+            // Never keep thinking, and never keep a tool call from a cut-off reply.
+            let content = (r.content || []).filter((b: any) => b.type !== 'thinking' && b.type !== 'redacted_thinking');
+            if (r.stop_reason === 'max_tokens') {
+                console.warn(`[AgentChat] reply hit max_tokens (${MAX_TOKENS}); dropping incomplete tool calls`);
+                content = content.filter((b: any) => b.type !== 'tool_use');
+            }
+            if (!content.length) content = [{ type: 'text', text: '...' }];
+            messages.push({ role: 'assistant', content });
 
             const toolResults: any[] = [];
-            for (const block of r.content) {
-                if (block.type === 'text' && block.text?.trim()) {
+            for (const block of content) {
+                if (block.type === 'text' && block.text?.trim() && block.text.trim() !== '...') {
                     newEvents.push(event('agent', moderateAgentOutput(block.text.trim())));
                 } else if (block.type === 'tool_use') {
                     const isExamine = block.name === 'examine';
                     const kind = isExamine ? 'story' : 'backstory';
-                    const action = String(block.input?.action ?? block.input?.target ?? block.input?.topic ?? '').slice(0, 200);
+                    const action = String(block.input?.action ?? block.input?.target ?? block.input?.topic ?? '').trim().slice(0, 200);
+                    if (!action) {
+                        // Empty action: don't look anything up or show anything; just close the call.
+                        console.warn(`[AgentChat] ${block.name} called with an empty action; skipped`);
+                        toolResults.push({ type: 'tool_result', tool_use_id: block.id, content: '(Nothing was tried: no action given. Reply to the player in a few words instead.)' });
+                        continue;
+                    }
                     const res = await AgentContentService.lookup(
                         isExamine ? story : backstory, action, opts.getFlags(),
                         isExamine ? agent.examineMiss : agent.rememberMiss,
@@ -174,13 +237,27 @@ export async function runAgentTurn(opts: {
         }
     } catch (e: any) {
         console.error('[AgentChat] model error:', e?.status || '', e?.message || e);
-        chat.playerTurns -= 1; // don't burn the turn or keep a dangling message
-        return { ok: false, message: 'Rory went quiet. Try again in a moment.' };
+        // Don't burn the turn; keep the history valid; never leave the player in silence.
+        chat.playerTurns -= 1;
+        const line = fallbackLine();
+        const fb: ChatEvent[] = [newEvents[0], event('agent', line)];
+        chat.modelMessages = [...base, { role: 'user', content: opts.text }, { role: 'assistant', content: line }];
+        chat.events.push(...fb);
+        return { ok: true, newEvents: fb, debug, usage, provider: provider || 'error', model: model || agent.model, latency_ms: Date.now() - t0 };
     }
 
-    // History must end on an assistant turn for the next request.
+    // Never silent: if Rory produced no line at all this turn, add a short in-character one.
+    if (!newEvents.some(e => e.kind === 'agent')) {
+        const line = newEvents.some(e => e.kind === 'narration') ? '...' : fallbackLine();
+        if (line !== '...') {
+            newEvents.push(event('agent', line));
+            if (messages[messages.length - 1]?.role === 'assistant') messages[messages.length - 1] = { role: 'assistant', content: [...(Array.isArray(messages[messages.length - 1].content) ? messages[messages.length - 1].content.filter((b: any) => !(b.type === 'text' && b.text === '...')) : []), { type: 'text', text: line }] };
+            else messages.push({ role: 'assistant', content: line });
+        }
+    }
+    // History must end on an assistant turn, and be valid, for the next request.
     if (messages[messages.length - 1]?.role === 'user') messages.push({ role: 'assistant', content: '...' });
-    chat.modelMessages = messages;
+    chat.modelMessages = sanitizeHistory(messages);
     chat.events.push(...newEvents);
     chat.debug = [...(chat.debug || []), ...debug];
     const latency_ms = Date.now() - t0;
