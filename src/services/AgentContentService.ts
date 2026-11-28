@@ -4,13 +4,13 @@
 //  3. Otherwise a tiny classifier call (no persona, never sees any response
 //     text; gets the player's last message + Rory's previous line for purpose)
 //     picks exactly one entry id or "none".
-//  4. Deterministic flag gating. A regular hit is a recommended reply (Rory may send it as is, paraphrase, or adapt). A locked_text hit is sent verbatim as Rory's only reply. An empty text or empty locked_text is treated as a miss.
+//  4. Deterministic flag + time gating (unlock_after_minutes, measured from chat.startedAt). A regular hit is a recommended reply (Rory may send it as is, paraphrase, or adapt). A locked_text hit is sent verbatim as Rory's only reply. An empty text or empty locked_text is treated as a miss.
 import fs from 'fs';
 import path from 'path';
 import type { AgentContentEntry, AgentContentFile } from '../agents/types';
 import type { ClassifyResult, ClassifyContext } from '../agents/classifier';
 
-export type ContentKind = 'story' | 'backstory';
+export type ContentKind = 'story' | 'backstory' | 'timeline';
 
 // Store: Supabase table agent_content (service-role only, see AgentStore.ts), never
 // served to the client. Seed/fallback JSON files, same shape:
@@ -118,10 +118,12 @@ export class AgentContentService {
     }
 
     /** Pure gating step (deterministic, unit-tested). */
-    static gate(entry: AgentContentEntry | undefined, flags: string[], missText: string): Omit<LookupResult, 'method'> {
+    static gate(entry: AgentContentEntry | undefined, flags: string[], missText: string, elapsedMin: number = Infinity): Omit<LookupResult, 'method'> {
         if (!entry) return { hit: false, locked: false, text: missText, setFlags: [] };
         const have = new Set(flags);
-        if ((entry.requires || []).every(f => have.has(f))) {
+        // Time lock (optional) combines with the flag requirements: both must hold.
+        const timeOk = !(Number(entry.unlock_after_minutes) > 0) || elapsedMin >= Number(entry.unlock_after_minutes);
+        if (timeOk && (entry.requires || []).every(f => have.has(f))) {
             // An empty response is treated as a miss (lets authors stub entries).
             if (!String(entry.text ?? '').trim()) return { hit: false, locked: false, text: missText, entry: entry.id, setFlags: [] };
             return { hit: true, locked: false, text: entry.text, entry: entry.id, setFlags: entry.sets || [] };
@@ -136,7 +138,8 @@ export class AgentContentService {
         flags: string[],
         missText: string,
         logCtx: { trailRef: string; agentId: string; kind: ContentKind },
-        ctx: ClassifyContext = {}
+        ctx: ClassifyContext = {},
+        elapsedMin: number = Infinity
     ): Promise<LookupResult> {
         let entry = this.exactMatch(file, action);
         let method: LookupResult['method'] = entry ? 'exact' : 'none';
@@ -151,7 +154,7 @@ export class AgentContentService {
                 method = 'none';
             }
         }
-        const res = { ...this.gate(entry, flags, missText), method, classifier_ms };
+        const res = { ...this.gate(entry, flags, missText, elapsedMin), method, classifier_ms };
         this.log({ ...logCtx, action, method, matched_id: entry?.id ?? null, outcome: res.hit ? 'hit' : res.locked ? 'locked' : 'miss', classifier_ms });
         return res;
     }

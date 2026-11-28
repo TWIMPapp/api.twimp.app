@@ -11,7 +11,8 @@ import path from 'path';
 import crypto from 'crypto';
 import { AgentContentService, CONTENT_DIR, ContentKind } from '../src/services/AgentContentService';
 import { AgentChatStore } from '../src/services/AgentChatStore';
-import { runAgentTurn, newChatState } from '../src/services/AgentChatService';
+import { runAgentTurn, newChatState, fireDueTimeline, withChatLock } from '../src/services/AgentChatService';
+import { elapsedMinutes } from '../src/services/AgentTimeline';
 import { getAgent, loadPersona, personaPath, savePersona } from '../src/agents/registry';
 import { agentStoreMode } from '../src/services/AgentStore';
 import type { AgentContentEntry, AgentPersonaFile } from '../src/agents/types';
@@ -73,7 +74,8 @@ function backup(file: string) {
 }
 
 const strList = (v: any) => (Array.isArray(v) ? v : []).map((x: any) => String(x).trim()).filter(Boolean);
-function cleanEntries(raw: any): { entries?: AgentContentEntry[]; error?: string } {
+const optMinutes = (v: any): number | undefined => { const n = Number(v); return v !== '' && v != null && Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : undefined; };
+function cleanEntries(raw: any, kind: ContentKind = 'story'): { entries?: AgentContentEntry[]; error?: string } {
     if (!Array.isArray(raw)) return { error: 'entries must be an array' };
     const seen = new Set<string>();
     const entries: AgentContentEntry[] = [];
@@ -83,8 +85,16 @@ function cleanEntries(raw: any): { entries?: AgentContentEntry[]; error?: string
         if (seen.has(id)) return { error: `duplicate id "${id}"` };
         seen.add(id);
         const check = String(e?.check ?? '').trim(), text = String(e?.text ?? '').trim();
-        if (!check) return { error: `entry "${id}": check is required` };
+        if (kind !== 'timeline' && !check) return { error: `entry "${id}": check is required` };
         const out: AgentContentEntry = { id, check, text }; // empty text = treated as a miss
+        if (kind === 'timeline') {
+            const am = optMinutes(e.after_minutes);
+            if (am === undefined) return { error: `entry "${id}": after minutes is required (a number, 0 or more)` };
+            out.after_minutes = am;
+            if (e.verbatim) out.verbatim = true;
+        } else {
+            const um = optMinutes(e.unlock_after_minutes); if (um) out.unlock_after_minutes = um;
+        }
         const ex = strList(e.examples); if (ex.length) out.examples = ex;
         const lt = String(e?.locked_text ?? '').trim(); if (lt) out.locked_text = lt;
         const rq = strList(e.requires); if (rq.length) out.requires = rq;
@@ -98,7 +108,11 @@ async function chatState(trail: string) {
     const agent = (await getAgent(AGENT))!;
     return (await AgentChatStore.get(USER, trail, POS)) || newChatState(USER, trail, agent, POS);
 }
-const chatView = (c: any) => ({ events: c.events, debug: c.debug || [], flags: c.flags || [], turns: c.playerTurns });
+const chatView = (c: any) => ({
+    events: c.events, debug: c.debug || [], flags: c.flags || [], turns: c.playerTurns,
+    clock: { elapsed_min: Math.round(elapsedMinutes(c) * 10) / 10, skipped_min: Math.round((c.clockOffsetMs || 0) / 6000) / 10 },
+    fired: c.firedTimeline || [],
+});
 
 function send(res: http.ServerResponse, code: number, body: any, headers: Record<string, string> = {}) {
     res.writeHead(code, { 'Content-Type': typeof body === 'string' ? 'text/html; charset=utf-8' : 'application/json', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', ...headers });
@@ -136,7 +150,7 @@ http.createServer((req, res) => {
             if (p === '/api/trails' && m === 'GET') return send(res, 200, { trails: await AgentContentService.listTrails(AGENT) });
             if (p === '/api/trails' && m === 'POST') {
                 const t = safeTrail(body.trail); if (!t) return send(res, 400, { error: 'trail name: letters, numbers, _ or -' });
-                for (const k of ['story', 'backstory'] as ContentKind[]) {
+                for (const k of ['story', 'backstory', 'timeline'] as ContentKind[]) {
                     if (!(await AgentContentService.load(t, AGENT, k))) await AgentContentService.save(t, AGENT, k, { placeholder: true, note: 'Created in the local Rory editor.', entries: [] });
                 }
                 return send(res, 200, { ok: true, trails: await AgentContentService.listTrails(AGENT) });
@@ -160,10 +174,10 @@ http.createServer((req, res) => {
             const trail = safeTrail(url.searchParams.get('trail') || body.trail);
             if (p === '/api/content') {
                 const kind = (url.searchParams.get('kind') || body.kind) as ContentKind;
-                if (!trail || !['story', 'backstory'].includes(kind)) return send(res, 400, { error: 'trail and kind required' });
+                if (!trail || !['story', 'backstory', 'timeline'].includes(kind)) return send(res, 400, { error: 'trail and kind required' });
                 if (m === 'GET') return send(res, 200, { file: (await AgentContentService.load(trail, AGENT, kind)) || { entries: [] }, store: STORE });
                 if (m === 'PUT') {
-                    const c = cleanEntries(body.entries); if (c.error) return send(res, 400, { error: c.error });
+                    const c = cleanEntries(body.entries, kind); if (c.error) return send(res, 400, { error: c.error });
                     const prev = (await AgentContentService.load(trail, AGENT, kind)) || {};
                     backup(AgentContentService.filePath(trail, AGENT, kind));
                     await AgentContentService.save(trail, AGENT, kind, { ...prev, entries: c.entries! });
@@ -190,16 +204,47 @@ http.createServer((req, res) => {
                 if (sends.length >= MAX_SENDS_PER_HOUR) return send(res, 429, { error: `editor limit: ${MAX_SENDS_PER_HOUR} messages per hour` });
                 sends.push(now);
                 const agent = (await getAgent(AGENT))!;
-                const chat = await chatState(trail);
-                chat.flags = chat.flags || [];
-                const r = await runAgentTurn({
-                    agent, trailRef: trail, chat, text,
-                    getFlags: () => chat.flags!,
-                    addFlags: (f) => { chat.flags = [...new Set([...(chat.flags || []), ...f])]; return chat.flags; },
+                return withChatLock(`editor|${trail}`, async () => {
+                    const chat = await chatState(trail);
+                    chat.flags = chat.flags || [];
+                    const r = await runAgentTurn({
+                        agent, trailRef: trail, chat, text,
+                        getFlags: () => chat.flags!,
+                        addFlags: (f) => { chat.flags = [...new Set([...(chat.flags || []), ...f])]; return chat.flags; },
+                    });
+                    await AgentChatStore.save(chat);
+                    if (!r.ok) return send(res, 502, { error: r.message, ...chatView(chat) });
+                    return send(res, 200, { ...chatView(chat), turn: { latency_ms: r.latency_ms, usage: r.usage, model: r.model } });
                 });
-                await AgentChatStore.save(chat);
-                if (!r.ok) return send(res, 502, { error: r.message, ...chatView(chat) });
-                return send(res, 200, { ...chatView(chat), turn: { latency_ms: r.latency_ms, usage: r.usage, model: r.model } });
+            }
+            // Idle poll: fires any due timeline entries so Rory can text unprompted.
+            if (p === '/api/chat/tick' && m === 'POST') {
+                if (!trail) return send(res, 400, { error: 'trail required' });
+                const agent = (await getAgent(AGENT))!;
+                return withChatLock(`editor|${trail}`, async () => {
+                    const chat = await chatState(trail);
+                    chat.flags = chat.flags || [];
+                    const r = await fireDueTimeline({
+                        agent, trailRef: trail, chat,
+                        getFlags: () => chat.flags!,
+                        addFlags: (f) => { chat.flags = [...new Set([...(chat.flags || []), ...f])]; return chat.flags; },
+                    });
+                    if (r.events.length) { chat.events.push(...r.events); await AgentChatStore.save(chat); }
+                    return send(res, 200, { ...chatView(chat), fired_now: r.fired });
+                });
+            }
+            // Testing only: skip the chat clock forward (minutes) so timed entries can be tried
+            // without waiting. Editor chat only; players never have an offset.
+            if (p === '/api/chat/skip' && m === 'POST') {
+                if (!trail) return send(res, 400, { error: 'trail required' });
+                const min = body.reset ? 0 : Number(body.minutes);
+                if (!Number.isFinite(min) || min < -1440 || min > 1440) return send(res, 400, { error: 'minutes: a number between -1440 and 1440' });
+                return withChatLock(`editor|${trail}`, async () => {
+                    const chat = await chatState(trail);
+                    chat.clockOffsetMs = body.reset ? 0 : (chat.clockOffsetMs || 0) + min * 60000;
+                    await AgentChatStore.save(chat);
+                    return send(res, 200, chatView(chat));
+                });
             }
             return send(res, 404, { error: 'not found' });
         } catch (e: any) {

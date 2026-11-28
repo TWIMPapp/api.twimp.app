@@ -18,6 +18,12 @@ export interface AgentContentEntry {
     sets?: string[];
     /** Optional text when the check matches but `requires` isn't met. Sent verbatim as Rory's only reply. Without it a locked entry reads as a miss. */
     locked_text?: string;
+    /** Examine/remember entries: stays locked until this many minutes have passed since the chat started (combines with `requires`). */
+    unlock_after_minutes?: number;
+    /** Timeline entries only: fire this many minutes after the chat started. Rory texts it unprompted, once. */
+    after_minutes?: number;
+    /** Timeline entries only: send `text` word for word (no model call), e.g. a phone warning. */
+    verbatim?: boolean;
 }
 
 export interface AgentContentFile {
@@ -74,6 +80,10 @@ export interface AgentChatState {
     startedAt: number;
     endedAt?: number;
     endReason?: EndReason;
+    /** Timeline entry ids that have already fired (never fire twice). */
+    firedTimeline?: string[];
+    /** Editor sandbox only: minutes skipped forward for testing (ms). Never set for players. */
+    clockOffsetMs?: number;
     /** Editor sandbox only: flags kept on the chat instead of a game session. */
     flags?: string[];
     /** Hidden tool calls + matches, for the editor debug strip. Never sent to players. */

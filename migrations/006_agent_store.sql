@@ -15,7 +15,7 @@ create table if not exists public.agent_personas (
 create table if not exists public.agent_content (
     trail_ref  text        not null,
     agent_id   text        not null,
-    kind       text        not null check (kind in ('story', 'backstory')),
+    kind       text        not null check (kind in ('story', 'backstory', 'timeline')),
     content    jsonb       not null,
     updated_at timestamptz not null default now(),
     primary key (trail_ref, agent_id, kind)

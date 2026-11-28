@@ -1,0 +1,25 @@
+{
+  "placeholder": true,
+  "note": "Timed entries: Rory brings these up himself, once, N minutes after the chat starts.",
+  "entries": [
+    {
+      "id": "goods_yard_passerby",
+      "check": "Overheard passer-by (clue: Goods Yard)",
+      "after_minutes": 30,
+      "text": "You hear footsteps outside, close by, and someone walking past says: \"Cool, just need to get some cash so I'll meet you in the Goods Yard in 10 minutes\"."
+    },
+    {
+      "id": "battery_warning",
+      "check": "Phone battery warning",
+      "after_minutes": 40,
+      "verbatim": true,
+      "text": "Oh no, my battery is running out.  I've only got 20% left"
+    },
+    {
+      "id": "air_low",
+      "check": "Air running low",
+      "after_minutes": 45,
+      "text": "It feels harder to breathe in here. How long do you think I have?! I think you need to hurry!"
+    }
+  ]
+}

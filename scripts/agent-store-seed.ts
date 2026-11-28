@@ -26,7 +26,7 @@ async function main() {
         out.push(`persona ${id}: ${cur.found ? 'overwritten' : 'inserted'}`);
     }
     for (const trail of fs.readdirSync(CONTENT_DIR, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name)) {
-        for (const f of fs.readdirSync(path.join(CONTENT_DIR, trail)).filter(f => /^[a-z0-9_-]+\.(story|backstory)\.json$/i.test(f))) {
+        for (const f of fs.readdirSync(path.join(CONTENT_DIR, trail)).filter(f => /^[a-z0-9_-]+\.(story|backstory|timeline)\.json$/i.test(f))) {
             const [agent, kind] = f.split('.');
             const content = JSON.parse(fs.readFileSync(path.join(CONTENT_DIR, trail, f), 'utf8'));
             const cur = await AgentStore.getContent(trail, agent, kind);

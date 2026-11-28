@@ -35,7 +35,7 @@ details.debug table{width:100%;border-collapse:collapse;font-size:12px} details.
 <span class="status" id="hstatus" style="color:#aaa"></span></header>
 <main>
 <div>
-  <div class="tabs"><button data-tab="persona" class="on">Persona</button><button data-tab="story">Examine</button><button data-tab="backstory">Backstory (remember)</button></div>
+  <div class="tabs"><button data-tab="persona" class="on">Persona</button><button data-tab="story">Examine</button><button data-tab="backstory">Backstory (remember)</button><button data-tab="timeline">Timeline (unprompted)</button></div>
   <section class="panel" id="tab-persona">
     <label>Display name</label><input type="text" id="p_name">
     <label>Opening line(s), one per line (shown verbatim when the chat starts)</label><textarea id="p_open" rows="2"></textarea>
@@ -50,6 +50,8 @@ details.debug table{width:100%;border-collapse:collapse;font-size:12px} details.
     <div class="bar"><button id="add-story">+ add check</button><button class="primary" id="save-story">Save examine</button><span class="status" id="status-story"></span></div></section>
   <section class="panel" id="tab-backstory" hidden><div class="status">Things Rory can remember. <b>Response</b> is NOT shown to the player: only Rory sees it, and he says the gist in his own words as briefly as he can (e.g. response "Rory" → he texts "Rory."). <b>Locked response</b> is sent verbatim as Rory's only reply until the required flags are set. An empty response or locked response counts as "can't remember".</div><div id="list-backstory"></div>
     <div class="bar"><button id="add-backstory">+ add memory</button><button class="primary" id="save-backstory">Save backstory</button><span class="status" id="status-backstory"></span></div></section>
+  <section class="panel" id="tab-timeline" hidden><div class="status">Things Rory brings up <b>himself</b>, once, after a number of minutes since the chat started (the chat starts when the player reaches him; in this editor, when you reset the chat). <b>Text</b> is a recommended message: Rory sends the gist in his own words, unprompted, in his next turn or when the chat UI polls (about every 30 s). Tick <b>verbatim</b> to send it word for word (e.g. a phone warning). Optional <b>requires flags</b> hold it back until they are set; <b>sets flags</b> are set when it fires. Each fires once only. To test without waiting, use the clock buttons by the test chat.</div><div id="list-timeline"></div>
+    <div class="bar"><button id="add-timeline">+ add timed entry</button><button class="primary" id="save-timeline">Save timeline</button><span class="status" id="status-timeline"></span></div></section>
 </div>
 <div>
   <section class="panel">
@@ -57,6 +59,7 @@ details.debug table{width:100%;border-collapse:collapse;font-size:12px} details.
     <div id="chat"></div>
     <form id="send"><input type="text" id="msg" placeholder="Talk to Rory..." maxlength="300" autocomplete="off"><button class="primary" id="sendBtn">Send</button></form>
     <div class="flags" id="flags"></div>
+    <div class="bar" style="margin-top:6px"><span class="status" id="clock"></span><span style="flex:1"></span><span class="status">Fast-forward (testing):</span><button data-skip="5">+5 min</button><button data-skip="15">+15 min</button><button data-skip="30">+30 min</button><button data-skip="60">+60 min</button><button id="skipReset" title="Put the chat clock back to real time">real time</button></div>
     <details class="debug" id="debug"><summary>Debug: hidden tool calls (<span id="dcount">0</span>), editor only</summary><div id="dbody"></div></details>
   </section>
 </div>
@@ -64,37 +67,52 @@ details.debug table{width:100%;border-collapse:collapse;font-size:12px} details.
 <script>
 const $=s=>document.querySelector(s); const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const api=async(p,o={})=>{const r=await fetch(p,{headers:{'content-type':'application/json'},credentials:'same-origin',...o});const j=await r.json().catch(()=>({error:r.statusText}));if(!r.ok)throw new Error(j.error||r.status);return j};
-const trail=()=>$('#trail').value; const data={story:[],backstory:[]};
-document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));['persona','story','backstory'].forEach(t=>$('#tab-'+t).hidden=t!==b.dataset.tab)});
+const trail=()=>$('#trail').value; const data={story:[],backstory:[],timeline:[]};
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));['persona','story','backstory','timeline'].forEach(t=>$('#tab-'+t).hidden=t!==b.dataset.tab)});
 function flash(el,msg,ok=true){el.textContent=msg;el.style.color=ok?'#080':'#a00';if(ok)setTimeout(()=>el.textContent='',3000)}
 async function loadTrails(sel){const {trails}=await api('api/trails');$('#trail').innerHTML=trails.map(t=>`<option>${esc(t)}</option>`).join('');if(sel)$('#trail').value=sel;}
 async function loadPersona(){const {persona,path}=await api('api/persona');$('#p_name').value=persona.displayName;$('#p_open').value=persona.opening.join('\n');$('#p_emiss').value=persona.examineMiss;$('#p_rmiss').value=persona.rememberMiss;$('#p_sys').value=persona.systemPrompt;$('#pstatus').textContent='File: '+path}
 $('#savePersona').onclick=async()=>{try{await api('api/persona',{method:'PUT',body:JSON.stringify({persona:{displayName:$('#p_name').value,opening:$('#p_open').value.split('\n'),examineMiss:$('#p_emiss').value,rememberMiss:$('#p_rmiss').value,systemPrompt:$('#p_sys').value}})});flash($('#pstatus'),'Saved. Applies to the next message.')}catch(e){flash($('#pstatus'),e.message,false)}};
 const lines=a=>(a||[]).join('\n'), csv=a=>(a||[]).join(', ');
-function entryHtml(kind,e,i){return `<details class="entry" ${e._open?'open':''} data-i="${i}"><summary>${esc(e.id||'(new)')} <small>${esc(e.check||'')}</small>${e.requires?.length?` <small>🔒 ${esc(csv(e.requires))}</small>`:''}</summary>
+function timelineHtml(e,i){return `<details class="entry" ${e._open?'open':''} data-i="${i}"><summary>${esc(e.id||'(new)')} <small>after ${esc(e.after_minutes??'?')} min${e.verbatim?' · verbatim':''}</small>${e.requires?.length?` <small>🔒 ${esc(csv(e.requires))}</small>`:''}</summary>
+<div class="row"><div><label>id</label><input type="text" data-f="id" value="${esc(e.id)}"></div><div><label>after minutes (since the chat started)</label><input type="text" data-f="after_minutes" value="${esc(e.after_minutes??'')}" placeholder="30"></div></div>
+<label>note / label (optional, only for you)</label><input type="text" data-f="check" value="${esc(e.check)}">
+<label>text (recommended message: Rory sends the gist in his own words, unprompted; tick verbatim to send it exactly)</label><textarea data-f="text" rows="3">${esc(e.text)}</textarea>
+<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-f="verbatim" ${e.verbatim?'checked':''}> send verbatim (word for word, no rewording)</label>
+<div class="row"><div><label>requires flags (comma separated, optional)</label><input type="text" data-f="requires" value="${esc(csv(e.requires))}"></div><div><label>sets flags when it fires (comma separated)</label><input type="text" data-f="sets" value="${esc(csv(e.sets))}"></div></div>
+<div class="bar"><button class="danger" data-del="${i}">Delete</button></div></details>`}
+function entryHtml(kind,e,i){if(kind==='timeline')return timelineHtml(e,i);return `<details class="entry" ${e._open?'open':''} data-i="${i}"><summary>${esc(e.id||'(new)')} <small>${esc(e.check||'')}</small>${e.requires?.length?` <small>🔒 ${esc(csv(e.requires))}</small>`:''}</summary>
 <div class="row"><div><label>id</label><input type="text" data-f="id" value="${esc(e.id)}"></div><div><label>check (action + object)</label><input type="text" data-f="check" value="${esc(e.check)}"></div></div>
 <label>example phrasings, one per line (optional)</label><textarea data-f="examples" rows="3">${esc(lines(e.examples))}</textarea>
 <label>${kind==='story'?'response (recommended reply: Rory can send it as is, use his own words, or adapt if relevant)':'response (only Rory sees this; he says it briefly in his own words)'}</label><textarea data-f="text" rows="3">${esc(e.text)}</textarea>
 <label>${kind==='story'?'locked response (sent verbatim as Rory\'s only reply, until the required flags are set; optional)':'locked response (sent verbatim as Rory\'s only reply, until the required flags are set; optional)'}</label><textarea data-f="locked_text" rows="2">${esc(e.locked_text)}</textarea>
 <div class="row"><div><label>requires flags (comma separated)</label><input type="text" data-f="requires" value="${esc(csv(e.requires))}"></div><div><label>sets flags (comma separated)</label><input type="text" data-f="sets" value="${esc(csv(e.sets))}"></div></div>
+<div class="row"><div><label>unlock after minutes (optional: stays locked until this long after the chat started; combines with requires)</label><input type="text" data-f="unlock_after_minutes" value="${esc(e.unlock_after_minutes??'')}" placeholder="e.g. 30"></div><div></div></div>
 <div class="bar"><button class="danger" data-del="${i}">Delete</button></div></details>`}
-function readList(kind){return [...document.querySelectorAll('#list-'+kind+' .entry')].map(d=>{const g=f=>d.querySelector(`[data-f="${f}"]`).value;return{id:g('id').trim(),check:g('check'),examples:g('examples').split('\n').map(s=>s.trim()).filter(Boolean),text:g('text'),locked_text:g('locked_text'),requires:g('requires').split(',').map(s=>s.trim()).filter(Boolean),sets:g('sets').split(',').map(s=>s.trim()).filter(Boolean),_open:d.open}})}
+function readList(kind){return [...document.querySelectorAll('#list-'+kind+' .entry')].map(d=>{const q=f=>d.querySelector(`[data-f="${f}"]`);const g=f=>q(f)?q(f).value:'';const list=f=>g(f).split(',').map(s=>s.trim()).filter(Boolean);
+ if(kind==='timeline')return{id:g('id').trim(),check:g('check'),text:g('text'),after_minutes:g('after_minutes').trim(),verbatim:!!q('verbatim')?.checked,requires:list('requires'),sets:list('sets'),_open:d.open};
+ return{id:g('id').trim(),check:g('check'),examples:g('examples').split('\n').map(s=>s.trim()).filter(Boolean),text:g('text'),locked_text:g('locked_text'),requires:list('requires'),sets:list('sets'),unlock_after_minutes:g('unlock_after_minutes').trim(),_open:d.open}})}
 function render(kind){$('#list-'+kind).innerHTML=data[kind].map((e,i)=>entryHtml(kind,e,i)).join('')||'<p class="status">No entries yet.</p>';$('#list-'+kind).querySelectorAll('[data-del]').forEach(b=>b.onclick=ev=>{ev.preventDefault();data[kind]=readList(kind);data[kind].splice(+b.dataset.del,1);render(kind)})}
 async function loadContent(kind){const {file}=await api(`api/content?trail=${encodeURIComponent(trail())}&kind=${kind}`);data[kind]=file.entries||[];render(kind)}
-for(const kind of ['story','backstory']){
- $('#add-'+kind).onclick=()=>{data[kind]=readList(kind);data[kind].push({id:'',check:'',text:'',_open:true});render(kind);$('#list-'+kind).lastElementChild.scrollIntoView({behavior:'smooth'})};
+for(const kind of ['story','backstory','timeline']){
+ $('#add-'+kind).onclick=()=>{data[kind]=readList(kind);data[kind].push(kind==='timeline'?{id:'',check:'',text:'',after_minutes:'',_open:true}:{id:'',check:'',text:'',_open:true});render(kind);$('#list-'+kind).lastElementChild.scrollIntoView({behavior:'smooth'})};
  $('#save-'+kind).onclick=async()=>{const st=$('#status-'+kind);try{data[kind]=readList(kind);const r=await api('api/content',{method:'PUT',body:JSON.stringify({trail:trail(),kind,entries:data[kind]})});flash(st,`Saved ${r.count} entries.`);render(kind)}catch(e){flash(st,e.message,false)}};
 }
 function renderChat(v){$('#chat').innerHTML=v.events.map(e=>`<div class="m ${e.kind}">${esc(e.text)}</div>`).join('');$('#chat').scrollTop=1e9;
+ if(v.clock)$('#clock').textContent=`Chat clock: ${v.clock.elapsed_min} min`+(v.clock.skipped_min?` (incl. ${v.clock.skipped_min} skipped)`:'')+((v.fired||[]).length?` · fired: ${v.fired.join(', ')}`:'');
  $('#flags').textContent='Flags: '+((v.flags||[]).join(', ')||'none')+` · turns: ${v.turns}`;$('#dcount').textContent=v.debug.length;
  $('#dbody').innerHTML=v.debug.length?`<table><tr><th>#</th><th>tool</th><th>Rory's action</th><th>matched</th><th>via</th><th>result</th><th>sets</th><th>returned</th></tr>${v.debug.slice().reverse().map(d=>`<tr><td>${d.turn}</td><td>${d.tool}</td><td>${esc(d.action)}</td><td>${esc(d.matched_id??'none')}</td><td>${d.method}${d.classifier_ms?` ${d.classifier_ms}ms`:''}</td><td class="${d.outcome}">${d.outcome}</td><td>${esc(csv(d.sets))}</td><td>${esc(d.result??'')}${d.tool==='remember'?' <small>(Rory only)</small>':''}</td></tr>`).join('')}</table>`:'<p class="status">No tool calls yet.</p>'}
+async function tick(){if($('#sendBtn').disabled||!trail())return;try{const v=await api('api/chat/tick',{method:'POST',body:JSON.stringify({trail:trail()})});if(v.events.length!==$('#chat').children.length)renderChat(v);else if(v.clock)$('#clock').textContent=`Chat clock: ${v.clock.elapsed_min} min`+(v.clock.skipped_min?` (incl. ${v.clock.skipped_min} skipped)`:'')+((v.fired||[]).length?` · fired: ${v.fired.join(', ')}`:'')}catch(e){}}
+setInterval(()=>{if(!document.hidden)tick()},30000);
+document.querySelectorAll('[data-skip]').forEach(b=>b.onclick=async()=>{try{await api('api/chat/skip',{method:'POST',body:JSON.stringify({trail:trail(),minutes:+b.dataset.skip})});await tick()}catch(e){alert(e.message)}});
+$('#skipReset').onclick=async()=>{try{renderChat(await api('api/chat/skip',{method:'POST',body:JSON.stringify({trail:trail(),reset:true})}))}catch(e){alert(e.message)}};
 async function loadChat(){renderChat(await api(`api/chat?trail=${encodeURIComponent(trail())}`))}
 $('#reset').onclick=async()=>renderChat(await api('api/chat/reset',{method:'POST',body:JSON.stringify({trail:trail()})}));
 $('#send').onsubmit=async ev=>{ev.preventDefault();const t=$('#msg').value.trim();if(!t)return;$('#msg').value='';$('#sendBtn').disabled=true;
  $('#chat').insertAdjacentHTML('beforeend',`<div class="m player">${esc(t)}</div><div class="m agent" id="typing">...</div>`);$('#chat').scrollTop=1e9;
  try{const r=await api('api/chat/send',{method:'POST',body:JSON.stringify({trail:trail(),message:t})});renderChat(r);$('#hstatus').textContent=r.turn?`last turn ${r.turn.latency_ms} ms · ${r.turn.usage.model_calls} model + ${r.turn.usage.classifier_calls} classifier calls · ${r.turn.model}`:''}
  catch(e){$('#typing')?.remove();$('#chat').insertAdjacentHTML('beforeend',`<div class="m system">${esc(e.message)}</div>`)} finally{$('#sendBtn').disabled=false;$('#msg').focus()}};
-$('#trail').onchange=()=>{loadContent('story');loadContent('backstory');loadChat()};
+$('#trail').onchange=()=>{loadContent('story');loadContent('backstory');loadContent('timeline');loadChat()};
 $('#newTrail').onclick=async()=>{const n=prompt('New trail ref (letters, numbers, - or _):');if(!n)return;try{await api('api/trails',{method:'POST',body:JSON.stringify({trail:n})});await loadTrails(n);$('#trail').onchange()}catch(e){alert(e.message)}};
 (async()=>{await loadTrails();await loadPersona();$('#trail').onchange()})();
 </script></body></html>

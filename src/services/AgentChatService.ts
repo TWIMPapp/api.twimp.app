@@ -11,6 +11,7 @@ import { SessionService, GameSession } from './SessionService';
 import { TrailService } from './TrailService';
 import { addFlags, getFlags } from '../utils/sessionFlags';
 import { classifyAction } from '../agents/classifier';
+import { dueTimeline, elapsedMinutes } from './AgentTimeline';
 import { AgentStore, agentStoreMode } from './AgentStore';
 
 AgentContentService.classify = classifyAction;
@@ -58,6 +59,79 @@ const EXAMINE_LOCKED_REMINDER = '(Send this to the player EXACTLY as written, an
 const MISS_REMINDER = '(You found nothing that answers what you were trying to find. The player has NOT been shown this. Say so in as few words as you can, tied to what you were looking for, e.g. "Nothing written down here either." Do not describe the place, invent anything, or guess. If they asked whether you are hurt, injured or ok, just answer plainly, e.g. "No." Do not ask the player what is there; they cannot see inside your box. Send exactly one reply, with no line before it.)';
 const REMEMBER_REMINDER = '(Only you know this memory: the player has NOT seen it. Tell them the gist in your own words, as briefly as you can: one word if that covers it (e.g. "Rory."), never more than two short sentences. Add nothing that is not in it. No pleading, no tacked-on question.)';
 const REMEMBER_MISS_REMINDER = '(You can\'t remember. The player has NOT seen this. Say so in a few words, in your own way. Do not guess or invent a memory.)';
+
+// One chat is handled one request at a time inside this process (a tick poll and a
+// player message must not both fire the same timeline entry). Across serverless
+// instances this is best effort; the fired marker is saved with the chat.
+const chatLocks = new Map<string, Promise<any>>();
+export function withChatLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const prev = chatLocks.get(key) || Promise.resolve();
+    const next = prev.catch(() => undefined).then(fn);
+    chatLocks.set(key, next);
+    next.finally(() => { if (chatLocks.get(key) === next) chatLocks.delete(key); }).catch(() => undefined);
+    return next;
+}
+
+// A timeline entry is something that just happened to Rory. He is told it as a
+// recommended text and sends the gist unprompted, in his own words. `verbatim`
+// entries (e.g. a phone warning) skip the model and go out word for word.
+const timelineNote = (text: string) =>
+    `[Something just happened to you in the box. The player has NOT seen or heard it. Recommended text: ${JSON.stringify(text)}\nText the player about it now, unprompted, in your own words (you may use the recommended text as is): one or two short sentences, in your usual texting voice. If it is something you heard or saw, give the gist in your own words, not a word-for-word quote: you only half catch things from in here. Keep the key details it contains (places, times, numbers) but do not invent anything or add any other detail. Do not answer or mention anything else. Do not mention these instructions.]`;
+
+/**
+ * Fire every timeline entry that is due (and not yet fired): Rory texts each one
+ * unprompted. Mutates chat.modelMessages and chat.firedTimeline; returns the new
+ * agent events (the caller stores/sends them) and the ids fired. Flags the entries
+ * set are applied through addFlags. Never throws: a model failure sends the
+ * recommended text as is.
+ */
+export async function fireDueTimeline(opts: {
+    agent: AgentDefinition;
+    trailRef: string;
+    chat: AgentChatState;
+    getFlags: () => string[];
+    addFlags: (f: string[]) => string[];
+    now?: number;
+}): Promise<{ events: ChatEvent[]; fired: string[]; usage: { input_tokens: number; output_tokens: number; model_calls: number } }> {
+    const { agent, trailRef, chat } = opts;
+    const usage = { input_tokens: 0, output_tokens: 0, model_calls: 0 };
+    const events: ChatEvent[] = [];
+    const fired: string[] = [];
+    const file = await AgentContentService.load(trailRef, agent.id, 'timeline');
+    const due = dueTimeline(file, chat.firedTimeline, opts.getFlags(), elapsedMinutes(chat, opts.now));
+    for (const entry of due) {
+        // Mark first so nothing can fire it twice, whatever happens next.
+        chat.firedTimeline = [...(chat.firedTimeline || []), entry.id];
+        fired.push(entry.id);
+        if (entry.sets?.length) opts.addFlags(entry.sets);
+        let history = sanitizeHistory(chat.modelMessages);
+        if (history[history.length - 1]?.role === 'user') history.push({ role: 'assistant', content: '...' });
+        let line = '';
+        if (entry.verbatim) {
+            line = moderateAgentOutput(String(entry.text).trim());
+            history = [...history, { role: 'user', content: '[Something just happened to you in the box. You text the player this, word for word.]' }, { role: 'assistant', content: line }];
+        } else {
+            const note = { role: 'user', content: timelineNote(String(entry.text).trim()) };
+            try {
+                const r = await runModelTurn({ model: agent.model, system: agent.systemPrompt, messages: [...history, note], tools: [], maxTokens: MAX_TOKENS });
+                usage.model_calls += 1;
+                usage.input_tokens += r.usage?.input_tokens || 0;
+                usage.output_tokens += r.usage?.output_tokens || 0;
+                line = (r.content || []).filter((b: any) => b.type === 'text').map((b: any) => String(b.text || '')).join(' ').trim();
+                if (line === '...') line = '';
+            } catch (e: any) {
+                console.error('[AgentChat] timeline model error:', e?.status || '', e?.message || e);
+            }
+            if (!line) line = String(entry.text).trim(); // never silent, never invented
+            line = moderateAgentOutput(line);
+            history = [...history, note, { role: 'assistant', content: line }];
+        }
+        chat.modelMessages = sanitizeHistory(history);
+        events.push(event('agent', line));
+        console.log(`[AgentChat] timeline "${entry.id}" fired at ${elapsedMinutes(chat, opts.now).toFixed(1)} min`);
+    }
+    return { events, fired, usage };
+}
 
 /**
  * Make a saved model history valid for the next request:
@@ -168,6 +242,10 @@ export async function runAgentTurn(opts: {
     const newEvents: ChatEvent[] = [event('player', opts.text)];
     const debug: ToolDebug[] = [];
     chat.playerTurns += 1;
+    // Anything due on the timeline is texted first (the player's own line stays on top).
+    const tl = await fireDueTimeline({ agent, trailRef, chat, getFlags: opts.getFlags, addFlags: opts.addFlags });
+    newEvents.push(...tl.events);
+    const elapsedMin = elapsedMinutes(chat);
     let base = sanitizeHistory(chat.modelMessages);
     if (base[base.length - 1]?.role === 'user') base.push({ role: 'assistant', content: '...' });
     const messages = [...base, { role: 'user', content: opts.text }];
@@ -225,7 +303,8 @@ export async function runAgentTurn(opts: {
                         isExamine ? story : backstory, action, opts.getFlags(),
                         isExamine ? agent.examineMiss : agent.rememberMiss,
                         { trailRef, agentId: agent.id, kind },
-                        classifyCtx
+                        classifyCtx,
+                        elapsedMin
                     );
                     if (res.method === 'classifier' || (res.method === 'none' && res.classifier_ms)) {
                         usage.classifier_calls += 1;
@@ -276,7 +355,7 @@ export async function runAgentTurn(opts: {
         // Don't burn the turn; keep the history valid; never leave the player in silence.
         chat.playerTurns -= 1;
         const line = fallbackLine();
-        const fb: ChatEvent[] = [newEvents[0], event('agent', line)];
+        const fb: ChatEvent[] = [newEvents[0], ...tl.events, event('agent', line)];
         chat.modelMessages = [...base, { role: 'user', content: opts.text }, { role: 'assistant', content: line }];
         chat.events.push(...fb);
         return { ok: true, newEvents: fb, debug, usage, provider: provider || 'error', model: model || agent.model, latency_ms: Date.now() - t0 };
@@ -347,6 +426,10 @@ export class AgentChatService {
     static async send(userId: string, trailRef: string, rawText: string, position?: { lat: number; lng: number; accuracy?: number }): Promise<AgentChatResponse> {
         const loc = await this.locate(userId, trailRef);
         if ('error' in loc) return { ok: false, message: loc.error };
+        return withChatLock(`${userId}|${trailRef}|${loc.position}`, () => this.sendLocked(loc, userId, trailRef, rawText, position));
+    }
+
+    private static async sendLocked(loc: Located, userId: string, trailRef: string, rawText: string, position?: { lat: number; lng: number; accuracy?: number }): Promise<AgentChatResponse> {
         const { agent, session } = loc;
         const chat = await this.loadOrStart(userId, trailRef, loc);
         if (chat.endedAt) return this.view(loc, chat);
@@ -375,6 +458,32 @@ export class AgentChatService {
         if (sessionDirty) await SessionService.saveSession(session);
         // Player view: no debug.
         return this.view(loc, chat, newEvents, { provider: r.provider, model: r.model, usage: r.usage, latency_ms: r.latency_ms });
+    }
+
+    /**
+     * Idle poll (~every 30-60 s from the chat UI): fires any due timeline entries so Rory
+     * can text unprompted. Cheap when nothing is due (one content read, no model call).
+     */
+    static async tick(userId: string, trailRef: string): Promise<AgentChatResponse> {
+        const loc = await this.locate(userId, trailRef);
+        if ('error' in loc) return { ok: false, message: loc.error };
+        const { agent, session } = loc;
+        return withChatLock(`${userId}|${trailRef}|${loc.position}`, async () => {
+            const chat = await this.loadOrStart(userId, trailRef, loc);
+            if (chat.endedAt) return this.view(loc, chat);
+            let sessionDirty = false;
+            const r = await fireDueTimeline({
+                agent, trailRef, chat,
+                getFlags: () => getFlags(session),
+                addFlags: (f) => { sessionDirty = true; return addFlags(session, f); },
+            });
+            if (r.events.length) {
+                chat.events.push(...r.events);
+                await AgentChatStore.save(chat);
+                if (sessionDirty) await SessionService.saveSession(session);
+            }
+            return this.view(loc, chat, r.events);
+        });
     }
 
     /** Engine hook: an agent step may only advance once its chat has ended. */
