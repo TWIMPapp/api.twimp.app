@@ -4,7 +4,7 @@
 //  3. Otherwise a tiny classifier call (no persona, never sees any response
 //     text; gets the player's last message + Rory's previous line for purpose)
 //     picks exactly one entry id or "none".
-//  4. Deterministic flag gating; the entry text is shown to the player verbatim.
+//  4. Deterministic flag gating. A regular hit is a recommended reply (Rory may send it as is, paraphrase, or adapt). A locked_text hit is sent verbatim as Rory's only reply. An empty text or empty locked_text is treated as a miss.
 import fs from 'fs';
 import path from 'path';
 import type { AgentContentEntry, AgentContentFile } from '../agents/types';

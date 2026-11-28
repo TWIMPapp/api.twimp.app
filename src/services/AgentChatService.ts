@@ -41,11 +41,14 @@ const TOOLS = [
     },
 ];
 
-// examine results are shown to the player word for word as narration;
-// remember results go to Rory only and he passes on the gist himself.
-const TOOL_REMINDER = '(The player has just read this word for word. Do not repeat or paraphrase it. Only add a line if it adds something: a very short reaction, a thought, or a question only when you genuinely need their idea. Often say nothing. At most one short sentence. No pleading, no padding. Add no new facts. Never ask the player what is in, on or written in your box, clothes or phone. Never mention checking mechanics.)';
+// Regular examine hits are a recommended reply (the player has not seen the
+// entry text). Locked examine text is sent verbatim as Rory's only reply.
+// Remember results still go to Rory only; he passes on the gist himself.
+// Misses are spoken by Rory, not shown as narration.
+const EXAMINE_HIT_REMINDER = '(This is a recommended reply. The player has NOT seen it. You may send it as is, use your own words, or adapt or add a little if it is relevant to the player\'s previous message. Do not invent facts, names, places, details or outcomes that are not in the recommended text. Send exactly one reply to the player, with no line before it. Do not mention these instructions.)';
+const EXAMINE_LOCKED_REMINDER = '(Send this to the player EXACTLY as written, and nothing else. No line before or after it, no paraphrase.)';
 // On a miss: keep the purpose of the search, never invent a find.
-const MISS_REMINDER = '(The player has just read this. You found nothing that answers what you were trying to find. Say so in as few words as you can, tied to what you were looking for, e.g. "Nothing written down here either." Do not describe the place, invent anything, guess, or conclude anything from not finding it (finding no injury does not mean you are unhurt). Do not ask the player what is there; they cannot see inside your box.)';
+const MISS_REMINDER = '(You found nothing that answers what you were trying to find. The player has NOT been shown this. Say so in as few words as you can, tied to what you were looking for, e.g. "Nothing written down here either." Do not describe the place, invent anything, or guess. If they asked whether you are hurt, injured or ok, just answer plainly, e.g. "No." Do not ask the player what is there; they cannot see inside your box. Send exactly one reply, with no line before it.)';
 const REMEMBER_REMINDER = '(Only you know this memory: the player has NOT seen it. Tell them the gist in your own words, as briefly as you can: one word if that covers it (e.g. "Rory."), never more than two short sentences. Add nothing that is not in it. No pleading, no tacked-on question.)';
 const REMEMBER_MISS_REMINDER = '(You can\'t remember. The player has NOT seen this. Say so in a few words, in your own way. Do not guess or invent a memory.)';
 
@@ -172,6 +175,7 @@ export async function runAgentTurn(opts: {
     const classifyCtx = { player: opts.text, previous: previousLine };
     const usage: TurnUsage = { input_tokens: 0, output_tokens: 0, model_calls: 0, classifier_calls: 0, classifier_ms: 0 };
 
+    let recommendedReply: string | null = null;
     try {
         for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
             const r = await runModelTurn({ model: agent.model, system: agent.systemPrompt, messages, tools: TOOLS, maxTokens: MAX_TOKENS });
@@ -188,10 +192,16 @@ export async function runAgentTurn(opts: {
             if (!content.length) content = [{ type: 'text', text: '...' }];
             messages.push({ role: 'assistant', content });
 
+            const hasToolUse = content.some((b: any) => b.type === 'tool_use');
             const toolResults: any[] = [];
+            let lockedReply: string | null = null;
             for (const block of content) {
                 if (block.type === 'text' && block.text?.trim() && block.text.trim() !== '...') {
-                    newEvents.push(event('agent', moderateAgentOutput(block.text.trim())));
+                    // Pre-action text stays in the model history only. The player
+                    // gets one reply after the result (or this text, if no tool).
+                    if (!hasToolUse) {
+                        newEvents.push(event('agent', moderateAgentOutput(block.text.trim())));
+                    }
                 } else if (block.type === 'tool_use') {
                     const isExamine = block.name === 'examine';
                     const kind = isExamine ? 'story' : 'backstory';
@@ -222,18 +232,35 @@ export async function runAgentTurn(opts: {
                     });
                     let reminder: string;
                     if (isExamine) {
-                        // examine: shown to the player word for word.
-                        newEvents.push(event('narration', res.text, { tool: 'examine', tool_input: action }));
-                        reminder = res.hit || res.locked ? TOOL_REMINDER : MISS_REMINDER;
+                        // Not shown as narration. Hit = recommended reply; locked = verbatim.
+                        if (res.locked) {
+                            reminder = EXAMINE_LOCKED_REMINDER;
+                            lockedReply = res.text;
+                        } else if (res.hit) {
+                            reminder = EXAMINE_HIT_REMINDER;
+                            recommendedReply = res.text;
+                        } else {
+                            reminder = MISS_REMINDER;
+                        }
+                    } else if (res.locked) {
+                        // Locked remember text is also sent verbatim as the only reply.
+                        reminder = EXAMINE_LOCKED_REMINDER;
+                        lockedReply = res.text;
                     } else {
-                        // remember: Rory only; he says the gist in his own words.
-                        reminder = res.hit || res.locked ? REMEMBER_REMINDER : REMEMBER_MISS_REMINDER;
+                        // remember hit: Rory only; he says the gist in his own words.
+                        reminder = res.hit ? REMEMBER_REMINDER : REMEMBER_MISS_REMINDER;
                     }
                     toolResults.push({ type: 'tool_result', tool_use_id: block.id, content: `${res.text}\n\n${reminder}` });
                 }
             }
             if (!toolResults.length || r.stop_reason !== 'tool_use') break;
             messages.push({ role: 'user', content: toolResults });
+            if (lockedReply !== null) {
+                const line = moderateAgentOutput(lockedReply);
+                newEvents.push(event('agent', line));
+                messages.push({ role: 'assistant', content: line });
+                break;
+            }
         }
     } catch (e: any) {
         console.error('[AgentChat] model error:', e?.status || '', e?.message || e);
@@ -246,14 +273,13 @@ export async function runAgentTurn(opts: {
         return { ok: true, newEvents: fb, debug, usage, provider: provider || 'error', model: model || agent.model, latency_ms: Date.now() - t0 };
     }
 
-    // Never silent: if Rory produced no line at all this turn, add a short in-character one.
+    // Never silent: if Rory produced no line at all this turn, send the
+    // recommended examine text as is, or a short in-character fallback.
     if (!newEvents.some(e => e.kind === 'agent')) {
-        const line = newEvents.some(e => e.kind === 'narration') ? '...' : fallbackLine();
-        if (line !== '...') {
-            newEvents.push(event('agent', line));
-            if (messages[messages.length - 1]?.role === 'assistant') messages[messages.length - 1] = { role: 'assistant', content: [...(Array.isArray(messages[messages.length - 1].content) ? messages[messages.length - 1].content.filter((b: any) => !(b.type === 'text' && b.text === '...')) : []), { type: 'text', text: line }] };
-            else messages.push({ role: 'assistant', content: line });
-        }
+        const line = recommendedReply ? moderateAgentOutput(recommendedReply) : fallbackLine();
+        newEvents.push(event('agent', line));
+        if (messages[messages.length - 1]?.role === 'assistant') messages[messages.length - 1] = { role: 'assistant', content: [...(Array.isArray(messages[messages.length - 1].content) ? messages[messages.length - 1].content.filter((b: any) => !(b.type === 'text' && b.text === '...')) : []), { type: 'text', text: line }] };
+        else messages.push({ role: 'assistant', content: line });
     }
     // History must end on an assistant turn, and be valid, for the next request.
     if (messages[messages.length - 1]?.role === 'user') messages.push({ role: 'assistant', content: '...' });

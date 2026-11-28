@@ -16,7 +16,7 @@ export interface AgentContentEntry {
     requires?: string[];
     /** Flags added to the session when the entry resolves. */
     sets?: string[];
-    /** Optional verbatim text when the check matches but `requires` isn't met. Without it a locked entry reads as a miss. */
+    /** Optional text when the check matches but `requires` isn't met. Sent verbatim as Rory's only reply. Without it a locked entry reads as a miss. */
     locked_text?: string;
 }
 
