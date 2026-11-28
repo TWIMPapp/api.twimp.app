@@ -37,7 +37,7 @@
     {
       "id": "phone_wifi",
       "check": "check the Wi-Fi or internet connection settings on my phone",
-      "text": "The settings on your phone show you're connected to a Wi-Fi network called JDW_MEDIA.",
+      "text": "The wifi symbol on your phone shows you're connected to a Wi-Fi network called JDW_MEDIA.",
       "examples": [
         "is your phone on wifi",
         "what network are you connected to",
@@ -120,6 +120,27 @@
         "what can you smell",
         "sniff the air",
         "does it smell of anything"
+      ]
+    },
+    {
+      "id": "shout_for_help",
+      "check": "shout for help",
+      "text": "Yeah, obviously I've already tried that!",
+      "examples": [
+        "call for help",
+        "have you tried shouting",
+        "scream"
+      ]
+    },
+    {
+      "id": "dial_a_number",
+      "check": "dial a number",
+      "text": "The only app on this phone is the messaging app with you in it.  I can't call anyone",
+      "examples": [
+        "Can you call numbers on your phone?",
+        "Have you tried calling the police?",
+        "Dial my number",
+        "Call someone's number you remember"
       ]
     }
   ]
