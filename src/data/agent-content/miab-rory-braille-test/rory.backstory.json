@@ -1,0 +1,43 @@
+{
+  "note": "SAMPLE CONTENT (Bournemouth test trail), written by Grok Bot to exercise the prototype. Nadia owns the real backstory. The van memory is gated on latch_open (the draught smells of diesel).",
+  "entries": [
+    {
+      "id": "name",
+      "text": "Rory.",
+      "check": "remember my own name",
+      "examples": [
+        "what's your name",
+        "who are you"
+      ]
+    },
+    {
+      "id": "last_night",
+      "text": "I had finished work and was driving home to Corfe Mullen but I needed to pop in to the Tesco in Broadstone to grab an onion.  There wasn't a space outside so I turned left behind the Wetherspoons (Black Stream) and parked up that road, quite far up.  I walked down to the Tesco's, got the onion and a bottle of wine.  Walked back to the car, I remember opening the back door and putting the wine on the back seat.  And then... nothing.",
+      "check": "remember what happened last night before I woke up here",
+      "examples": [
+        "what happened last night",
+        "what's the last thing you remember",
+        "how did you get here"
+      ]
+    },
+    {
+      "id": "work",
+      "text": "Marketing, I do website optimisation, write ads, blog content, that sort of thing.",
+      "check": "remember what I do for work",
+      "examples": [
+        "what's your job",
+        "what do you do"
+      ]
+    },
+    {
+      "id": "last_person",
+      "text": "Umm... the girl at Tesco's I guess.  There was a guy stood outside of spoons smoking who looked a bit weird but I don't think he even looked at me.",
+      "check": "remember the last person I spoke to",
+      "examples": [
+        "Who was the last person you spoke to?",
+        "Who did you see last?"
+      ]
+    }
+  ],
+  "placeholder": true
+}

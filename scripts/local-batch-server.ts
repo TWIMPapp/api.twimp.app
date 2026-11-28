@@ -38,4 +38,4 @@ http.createServer((req, res) => {
     }
     try { await h(q, r); } catch (e: any) { console.error(e); res.statusCode = 500; res.end(JSON.stringify({ err: e.message })); }
   });
-}).listen(3001, () => console.log('local api :3001'));
+}).listen(Number(process.env.BATCH_PORT) || 3001, function () { console.log("local api :" + (this as any).address().port); });
