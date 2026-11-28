@@ -1,11 +1,10 @@
 {
-  "placeholder": true,
   "note": "SAMPLE CONTENT (Bournemouth test trail). Ross's examples (see, hear, writing, Wi-Fi) plus Grok Bot placeholders. Nadia owns the real story text. Latch chain: listen to the tapping -> heard_tap -> tap back on the latch -> latch_open -> gap + van memory.",
   "entries": [
     {
       "id": "look_around",
-      "check": "look around or try to see anything inside the box",
       "text": "No, it's basically pitch black in here.",
+      "check": "look around or try to see anything inside the box",
       "examples": [
         "can you see anything",
         "what can you see",
@@ -15,8 +14,8 @@
     },
     {
       "id": "listen_general",
-      "check": "listen for any sounds around me",
       "text": "Not at the moment but I swear I heard a car earlier",
+      "check": "listen for any sounds around me",
       "examples": [
         "can you hear anything",
         "what can you hear",
@@ -26,8 +25,8 @@
     },
     {
       "id": "writing_inside_box",
-      "check": "look or feel for anything written on the inside of the box",
       "text": "Not near my head, no. It's not easy to move in here.",
+      "check": "look or feel for anything written on the inside of the box",
       "examples": [
         "is there anything written inside the box",
         "any writing on the walls",
@@ -36,8 +35,8 @@
     },
     {
       "id": "phone_wifi",
-      "check": "check the Wi-Fi or internet connection settings on my phone",
       "text": "The wifi symbol on your phone shows you're connected to a Wi-Fi network called JDW_MEDIA.",
+      "check": "check the Wi-Fi or internet connection settings on my phone",
       "examples": [
         "is your phone on wifi",
         "what network are you connected to",
@@ -47,18 +46,36 @@
     },
     {
       "id": "phone_back",
+      "text": "The back of the phone is smooth, cheap plastic. Wait, there are tiny raised bumps, in little groups. It feels like braille, but I don't know the alphabet.",
       "check": "look at or feel the back or outside case of my phone",
-      "text": "The back of the phone is smooth, cheap plastic. Wait, yes there's two icons.  The first looks like a golf ball and the second is a short chain",
       "examples": [
         "is there anything written on the back of your phone",
         "turn the phone over",
-        "what does the phone case look like"
+        "what does the phone case look like",
+        "feel the back of the phone",
+        "what's on the back of the phone"
       ]
     },
     {
+      "id": "phone_back_dots",
+      "check": "feel along the raised dots (braille) on the back of the phone and describe the groups of dots",
+      "examples": [
+        "describe the dots",
+        "what are the dots like",
+        "describe the first group of dots",
+        "what's the next group",
+        "next ones",
+        "say that again",
+        "what's the 3rd group",
+        "how many groups of dots are there",
+        "feel the bumps on the back of the phone"
+      ],
+      "text": "There are 12 groups of dots in a row. Each group is a cell of 6 positions, 3 rows of 2 (top, middle, bottom; left and right). Only the raised positions are listed.\nGroup 1: bottom right only\nGroup 2: bottom right only\nGroup 3: top left, middle left and top right\nGroup 4: top left, middle left and bottom left\nGroup 5: bottom left, top right, middle right and bottom right\nGroup 6: top left only\nGroup 7: top left, top right and middle right\nGroup 8: bottom right only\nGroup 9: bottom right only\nGroup 10: top left, bottom left and top right\nGroup 11: top left, bottom left, top right and bottom right\nGroup 12: top left, bottom left, top right and bottom right"
+    },
+    {
       "id": "clothing",
+      "text": "Jeans, trainers, a t-shirt and a thin work jacket. Same as I was wearing yesterday. How is that relevant!?",
       "check": "feel what clothes I'm wearing",
-      "text": "Jeans, trainers, a t-shirt and a thin work jacket. How is that relevant!?",
       "examples": [
         "what are you wearing",
         "what clothes have you got on",
@@ -67,22 +84,22 @@
     },
     {
       "id": "pockets_contents",
+      "sets": [
+        "found_ticket"
+      ],
+      "text": "Yes!! A folded bit of paper. In the phone light I can see a golf ball and a chain link drawn side by side, three times in a column, the top and bottom pairs crossed out.",
       "check": "search inside my pockets for anything",
-      "text": "Yes!! Err... it's cardboard, no wait, 4 pieces.  Hold on, I can't read them without my phone.  There's M, XX and 14 and FL. What does that mean!?",
       "examples": [
         "check your pockets",
         "is there anything in your pockets",
         "empty your pockets",
         "what's in your jacket pocket"
-      ],
-      "sets": [
-        "found_ticket"
       ]
     },
     {
       "id": "walls",
-      "check": "feel the walls or sides of the box",
       "text": "Rough planks on every side, close enough to touch with your elbows. The wood is dry, not much else to say.",
+      "check": "feel the walls or sides of the box",
       "examples": [
         "feel the walls",
         "what are the walls like",
@@ -91,22 +108,22 @@
     },
     {
       "id": "lid",
-      "check": "feel the lid or top of the box above me",
+      "sets": [
+        "found_latch"
+      ],
       "text": "Err... nothing, same as the walls.  Can't see any way to open it, can't even feel a seam.",
+      "check": "feel the lid or top of the box above me",
       "examples": [
         "feel above you",
         "is there anything above you",
         "touch the lid",
         "feel the ceiling"
-      ],
-      "sets": [
-        "found_latch"
       ]
     },
     {
       "id": "floor",
-      "check": "feel the floor of the box beneath me",
       "text": "Nothing, wood is a little more splintery, dusty, maybe sandy.",
+      "check": "feel the floor of the box beneath me",
       "examples": [
         "feel the floor",
         "what's under you"
@@ -114,8 +131,8 @@
     },
     {
       "id": "smell",
-      "check": "smell the air in the box",
       "text": "I don't know, just stale wood smell, maybe a bit of diesel?",
+      "check": "smell the air in the box",
       "examples": [
         "what can you smell",
         "sniff the air",
@@ -124,8 +141,8 @@
     },
     {
       "id": "shout_for_help",
-      "check": "shout for help",
       "text": "Yeah, obviously I've already tried that!",
+      "check": "shout for help",
       "examples": [
         "call for help",
         "have you tried shouting",
@@ -134,14 +151,25 @@
     },
     {
       "id": "dial_a_number",
-      "check": "dial a number",
       "text": "The only app on this phone is the messaging app with you in it.  I can't call anyone",
+      "check": "dial a number",
       "examples": [
         "Can you call numbers on your phone?",
         "Have you tried calling the police?",
         "Dial my number",
         "Call someone's number you remember"
       ]
+    },
+    {
+      "id": "phone_general",
+      "text": "It doesn't have any apps except this one, a messaging app with one contact, labelled \"Help\".  It has a few symbols, wifi is on, bluetooth is off.",
+      "check": "check what apps are on the phone",
+      "examples": [
+        "What's on your phone?",
+        "Are there any apps on the phone?",
+        "You have a phone, does it have any applications on it?"
+      ]
     }
-  ]
+  ],
+  "placeholder": true
 }
