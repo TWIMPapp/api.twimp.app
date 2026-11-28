@@ -11,8 +11,15 @@ import { SessionService, GameSession } from './SessionService';
 import { TrailService } from './TrailService';
 import { addFlags, getFlags } from '../utils/sessionFlags';
 import { classifyAction } from '../agents/classifier';
+import { AgentStore, agentStoreMode } from './AgentStore';
 
 AgentContentService.classify = classifyAction;
+AgentContentService.remote = {
+    enabled: () => agentStoreMode() === 'supabase',
+    getContent: (t, a, k) => AgentStore.getContent(t, a, k),
+    saveContent: (t, a, k, c) => AgentStore.saveContent(t, a, k, c),
+    listTrails: (a) => AgentStore.listTrails(a),
+};
 
 const MAX_TOOL_ROUNDS = 3;
 // Safety net only: replies are a sentence or two (thinking is disabled in model.ts).
@@ -164,8 +171,10 @@ export async function runAgentTurn(opts: {
     let base = sanitizeHistory(chat.modelMessages);
     if (base[base.length - 1]?.role === 'user') base.push({ role: 'assistant', content: '...' });
     const messages = [...base, { role: 'user', content: opts.text }];
-    const story = AgentContentService.load(trailRef, agent.id, 'story');
-    const backstory = AgentContentService.load(trailRef, agent.id, 'backstory');
+    const [story, backstory] = await Promise.all([
+        AgentContentService.load(trailRef, agent.id, 'story'),
+        AgentContentService.load(trailRef, agent.id, 'backstory'),
+    ]);
     let provider = '';
     let model = '';
     const t0 = Date.now();
@@ -300,7 +309,7 @@ export class AgentChatService {
         if (session.task < 0) return { error: 'Game not started' };
         const task = (trail as any).steps?.[Math.floor(session.task / 100)]?.tasks?.[session.task % 100];
         if (!task || task.type !== 'agent') return { error: 'Current task is not an agent step' };
-        const agent = getAgent(task.agent);
+        const agent = await getAgent(task.agent);
         if (!agent) return { error: `Unknown agent: ${task.agent}` };
         return { session, agent, position: session.task, task };
     }

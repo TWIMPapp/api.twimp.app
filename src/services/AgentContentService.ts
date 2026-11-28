@@ -12,9 +12,9 @@ import type { ClassifyResult, ClassifyContext } from '../agents/classifier';
 
 export type ContentKind = 'story' | 'backstory';
 
-// Prototype store: server-side JSON files, never served to the client.
+// Store: Supabase table agent_content (service-role only, see AgentStore.ts), never
+// served to the client. Seed/fallback JSON files, same shape:
 //   src/data/agent-content/<trail_ref>/<agent_id>.<kind>.json
-// Later phase: a private Supabase table (service-role only), same shape.
 export const CONTENT_DIR = process.env.AGENT_CONTENT_DIR || path.join(process.cwd(), 'src/data/agent-content');
 const MATCH_LOG = process.env.AGENT_MATCH_LOG || path.join(process.cwd(), 'src/data/agent-sessions/match-log.jsonl');
 
@@ -50,7 +50,45 @@ export class AgentContentService {
         return path.join(CONTENT_DIR, safe(trailRef), `${safe(agentId)}.${kind}.json`);
     }
 
-    static load(trailRef: string, agentId: string, kind: ContentKind): AgentContentFile | null {
+    /**
+     * Supabase store (AgentStore), wired by AgentChatService like `classify` so this
+     * file stays importable by the plain-node unit tests. When enabled, Supabase is
+     * the source of truth; the JSON files are only a seed/fallback for missing rows.
+     */
+    static remote: {
+        enabled: () => boolean;
+        getContent: (trailRef: string, agentId: string, kind: string) => Promise<{ found: boolean; content?: any; error?: string }>;
+        saveContent: (trailRef: string, agentId: string, kind: string, content: any) => Promise<void>;
+        listTrails: (agentId?: string) => Promise<string[]>;
+    } | null = null;
+
+    static storeMode(): 'supabase' | 'files' {
+        return this.remote?.enabled() ? 'supabase' : 'files';
+    }
+
+    /** Supabase row if present, else the seed JSON file. Read fresh every call. */
+    static async load(trailRef: string, agentId: string, kind: ContentKind): Promise<AgentContentFile | null> {
+        if (this.remote?.enabled()) {
+            const r = await this.remote.getContent(trailRef, agentId, kind);
+            if (r.found) return r.content as AgentContentFile;
+            if (r.error) console.error(`[AgentContent] Supabase read failed for ${trailRef}/${agentId}/${kind}, using file: ${r.error}`);
+        }
+        return this.loadFile(trailRef, agentId, kind);
+    }
+
+    /** Writes to Supabase when configured (never the files), else to the JSON file. */
+    static async save(trailRef: string, agentId: string, kind: ContentKind, data: AgentContentFile): Promise<void> {
+        if (this.remote?.enabled()) return this.remote.saveContent(trailRef, agentId, kind, data);
+        this.saveFile(trailRef, agentId, kind, data);
+    }
+
+    static async listTrails(agentId?: string): Promise<string[]> {
+        const remote = this.remote?.enabled() ? await this.remote.listTrails(agentId) : [];
+        return [...new Set([...remote, ...this.listFileTrails()])].sort();
+    }
+
+    // ---- seed / fallback JSON files ----
+    static loadFile(trailRef: string, agentId: string, kind: ContentKind): AgentContentFile | null {
         const file = this.filePath(trailRef, agentId, kind);
         if (!fs.existsSync(file)) return null;
         try {
@@ -61,13 +99,13 @@ export class AgentContentService {
         }
     }
 
-    static save(trailRef: string, agentId: string, kind: ContentKind, data: AgentContentFile): void {
+    static saveFile(trailRef: string, agentId: string, kind: ContentKind, data: AgentContentFile): void {
         const file = this.filePath(trailRef, agentId, kind);
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
     }
 
-    static listTrails(): string[] {
+    static listFileTrails(): string[] {
         if (!fs.existsSync(CONTENT_DIR)) return [];
         return fs.readdirSync(CONTENT_DIR, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name).sort();
     }

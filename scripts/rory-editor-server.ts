@@ -12,10 +12,19 @@ import crypto from 'crypto';
 import { AgentContentService, CONTENT_DIR, ContentKind } from '../src/services/AgentContentService';
 import { AgentChatStore } from '../src/services/AgentChatStore';
 import { runAgentTurn, newChatState } from '../src/services/AgentChatService';
-import { getAgent, loadPersona, personaPath } from '../src/agents/registry';
+import { getAgent, loadPersona, personaPath, savePersona } from '../src/agents/registry';
+import { agentStoreMode } from '../src/services/AgentStore';
 import type { AgentContentEntry, AgentPersonaFile } from '../src/agents/types';
 
 const PORT = Number(process.env.EDITOR_PORT || 3010);
+// Content, persona and chats are stored in Supabase (see src/services/AgentStore.ts).
+// Refuse to start on the JSON files by accident (edits would silently diverge from
+// the shared copy); AGENT_STORE=file opts in to files explicitly.
+const STORE = agentStoreMode();
+if (STORE !== 'supabase' && process.env.AGENT_STORE !== 'file') {
+    console.error('Agent store not configured: set SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY (or AGENT_STORE_SUPABASE_URL + AGENT_STORE_SUPABASE_KEY), or AGENT_STORE=file to use the local JSON files.');
+    process.exit(1);
+}
 const TOKEN = process.env.EDITOR_TOKEN || '';
 if (TOKEN.length < 16) { console.error('EDITOR_TOKEN (>=16 chars) required'); process.exit(1); }
 const PASSWORD = process.env.MIAB_EDITOR_PASSWORD || '';
@@ -57,6 +66,7 @@ input{background:#000;color:#eee}button{background:#c8a24a;border:0;font-weight:
 const safeTrail = (t: any) => typeof t === 'string' && /^[a-z0-9_-]{1,80}$/i.test(t) ? t : null;
 
 function backup(file: string) {
+    if (STORE === 'supabase') return; // Supabase keeps previous versions in agent_store_revisions
     if (!fs.existsSync(file)) return;
     fs.mkdirSync(BACKUP_DIR, { recursive: true });
     fs.copyFileSync(file, path.join(BACKUP_DIR, `${path.basename(file)}.${Date.now()}.bak`));
@@ -85,7 +95,7 @@ function cleanEntries(raw: any): { entries?: AgentContentEntry[]; error?: string
 }
 
 async function chatState(trail: string) {
-    const agent = getAgent(AGENT)!;
+    const agent = (await getAgent(AGENT))!;
     return (await AgentChatStore.get(USER, trail, POS)) || newChatState(USER, trail, agent, POS);
 }
 const chatView = (c: any) => ({ events: c.events, debug: c.debug || [], flags: c.flags || [], turns: c.playerTurns });
@@ -123,15 +133,15 @@ http.createServer((req, res) => {
         try {
             const p = url.pathname, m = req.method;
             if (p === '/' && m === 'GET') return send(res, 200, HTML);
-            if (p === '/api/trails' && m === 'GET') return send(res, 200, { trails: AgentContentService.listTrails() });
+            if (p === '/api/trails' && m === 'GET') return send(res, 200, { trails: await AgentContentService.listTrails(AGENT) });
             if (p === '/api/trails' && m === 'POST') {
                 const t = safeTrail(body.trail); if (!t) return send(res, 400, { error: 'trail name: letters, numbers, _ or -' });
                 for (const k of ['story', 'backstory'] as ContentKind[]) {
-                    if (!AgentContentService.load(t, AGENT, k)) AgentContentService.save(t, AGENT, k, { placeholder: true, note: 'Created in the local Rory editor.', entries: [] });
+                    if (!(await AgentContentService.load(t, AGENT, k))) await AgentContentService.save(t, AGENT, k, { placeholder: true, note: 'Created in the local Rory editor.', entries: [] });
                 }
-                return send(res, 200, { ok: true, trails: AgentContentService.listTrails() });
+                return send(res, 200, { ok: true, trails: await AgentContentService.listTrails(AGENT) });
             }
-            if (p === '/api/persona' && m === 'GET') return send(res, 200, { persona: loadPersona(AGENT), path: path.relative(process.cwd(), personaPath(AGENT)) });
+            if (p === '/api/persona' && m === 'GET') return send(res, 200, { persona: await loadPersona(AGENT), store: STORE, path: STORE === 'supabase' ? 'supabase:agent_personas/' + AGENT : path.relative(process.cwd(), personaPath(AGENT)) });
             if (p === '/api/persona' && m === 'PUT') {
                 const pz = body.persona || {};
                 const persona: AgentPersonaFile = {
@@ -144,19 +154,19 @@ http.createServer((req, res) => {
                 if (persona.systemPrompt.length < 50) return send(res, 400, { error: 'system prompt looks empty' });
                 if (!persona.opening.length) return send(res, 400, { error: 'at least one opening line' });
                 backup(personaPath(AGENT));
-                fs.writeFileSync(personaPath(AGENT), JSON.stringify(persona, null, 2) + '\n');
+                await savePersona(AGENT, persona);
                 return send(res, 200, { ok: true });
             }
             const trail = safeTrail(url.searchParams.get('trail') || body.trail);
             if (p === '/api/content') {
                 const kind = (url.searchParams.get('kind') || body.kind) as ContentKind;
                 if (!trail || !['story', 'backstory'].includes(kind)) return send(res, 400, { error: 'trail and kind required' });
-                if (m === 'GET') return send(res, 200, { file: AgentContentService.load(trail, AGENT, kind) || { entries: [] } });
+                if (m === 'GET') return send(res, 200, { file: (await AgentContentService.load(trail, AGENT, kind)) || { entries: [] }, store: STORE });
                 if (m === 'PUT') {
                     const c = cleanEntries(body.entries); if (c.error) return send(res, 400, { error: c.error });
-                    const prev = AgentContentService.load(trail, AGENT, kind) || {};
+                    const prev = (await AgentContentService.load(trail, AGENT, kind)) || {};
                     backup(AgentContentService.filePath(trail, AGENT, kind));
-                    AgentContentService.save(trail, AGENT, kind, { ...prev, entries: c.entries! });
+                    await AgentContentService.save(trail, AGENT, kind, { ...prev, entries: c.entries! });
                     return send(res, 200, { ok: true, count: c.entries!.length });
                 }
             }
@@ -166,7 +176,7 @@ http.createServer((req, res) => {
             }
             if (p === '/api/chat/reset' && m === 'POST') {
                 if (!trail) return send(res, 400, { error: 'trail required' });
-                const c = newChatState(USER, trail, getAgent(AGENT)!, POS);
+                const c = newChatState(USER, trail, (await getAgent(AGENT))!, POS);
                 c.flags = [];
                 await AgentChatStore.save(c);
                 return send(res, 200, chatView(c));
@@ -179,7 +189,7 @@ http.createServer((req, res) => {
                 while (sends.length && now - sends[0] > 3_600_000) sends.shift();
                 if (sends.length >= MAX_SENDS_PER_HOUR) return send(res, 429, { error: `editor limit: ${MAX_SENDS_PER_HOUR} messages per hour` });
                 sends.push(now);
-                const agent = getAgent(AGENT)!;
+                const agent = (await getAgent(AGENT))!;
                 const chat = await chatState(trail);
                 chat.flags = chat.flags || [];
                 const r = await runAgentTurn({
@@ -197,4 +207,4 @@ http.createServer((req, res) => {
             return send(res, 500, { error: e?.message || 'error' });
         }
     });
-}).listen(PORT, '127.0.0.1', () => console.log(`rory editor on http://127.0.0.1:${PORT} (content: ${CONTENT_DIR})`));
+}).listen(PORT, '127.0.0.1', () => console.log(`rory editor on http://127.0.0.1:${PORT} (store: ${STORE === 'supabase' ? 'Supabase' : 'JSON files in ' + CONTENT_DIR})`));

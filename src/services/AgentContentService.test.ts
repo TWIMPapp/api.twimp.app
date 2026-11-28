@@ -8,8 +8,8 @@ const { AgentContentService: S } = await import('./AgentContentService.ts');
 S.classify = async () => ({ id: null, ms: 0 });
 // Use the Grok Bot sample control trail: miab-rory-local-test is Ross's to edit freely.
 const T = 'miab-rory-writing-control';
-const story = S.load(T, 'rory', 'story');
-const back = S.load(T, 'rory', 'backstory');
+const story = S.loadFile(T, 'rory', 'story');
+const back = S.loadFile(T, 'rory', 'backstory');
 const byId = (f: any, id: string) => f.entries.find((e: any) => e.id === id);
 
 test('normalise strips case, spacing, punctuation and leading articles', () => {

@@ -6,8 +6,8 @@ import { classifyAction } from '../src/agents/classifier';
 import { AgentContentService } from '../src/services/AgentContentService';
 
 const T = 'miab-rory-local-test';
-const story = AgentContentService.load(T, 'rory', 'story')!;
-const back = AgentContentService.load(T, 'rory', 'backstory')!;
+const story = AgentContentService.loadFile(T, 'rory', 'story')!;
+const back = AgentContentService.loadFile(T, 'rory', 'backstory')!;
 
 const S: [string, string][] = [
   // phone_wifi (12)
