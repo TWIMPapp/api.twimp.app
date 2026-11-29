@@ -57,3 +57,24 @@ test('miss returns the miss text', async () => {
     assert.equal(r.text, "I can't remember");
     assert.equal(r.hit, false);
 });
+
+test('step-by-step chain: only the next step is ever a candidate (requires + sets + unless)', () => {
+    const step = (n: number): any => ({ id: `s${n}`, check: 'feel the next one', text: `cell ${n}`, ...(n > 1 ? { requires: [`d${n - 1}`] } : {}), unless: [`d${n}`], sets: [`d${n}`] });
+    const file: any = { entries: [step(1), step(2), step(3), { id: 'done', check: 'feel the next one', text: 'that is all', requires: ['d3'] }] };
+    const ids = (flags: string[]) => S.candidates(file, flags)!.entries.map((e: any) => e.id);
+    assert.deepEqual(ids([]), ['s1']);
+    assert.deepEqual(ids(['d1']), ['s2']);
+    assert.deepEqual(ids(['d1', 'd2']), ['s3']);
+    assert.deepEqual(ids(['d1', 'd2', 'd3']), ['done']);
+    assert.equal(S.gate(file.entries[0], ['d1'], 'miss').hit, false); // switched off once done
+});
+
+test('locked entries with locked_text stay matchable; locked without it are dropped', () => {
+    const file: any = { entries: [
+        { id: 'a', check: 'c', text: 't', requires: ['f'], locked_text: 'not yet' },
+        { id: 'b', check: 'c', text: 't', requires: ['f'] },
+        { id: 'c', check: 'c', text: 't' },
+    ] };
+    assert.deepEqual(S.candidates(file, [])!.entries.map((e: any) => e.id), ['a', 'c']);
+    assert.deepEqual(S.candidates(file, ['f'])!.entries.map((e: any) => e.id), ['a', 'b', 'c']);
+});

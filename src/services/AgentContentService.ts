@@ -117,10 +117,31 @@ export class AgentContentService {
         return file.entries.find(e => [e.check, ...(e.examples || [])].some(n => this.normalise(n) === q));
     }
 
+    /**
+     * The entries that can currently be matched. Dropped, so they never compete with the entry
+     * that is actually next in a chain: entries switched off by `unless`, and entries that are
+     * locked (flags/time not met) with no `locked_text` (they would only have read as a miss).
+     * Locked entries WITH locked_text stay, so their verbatim locked reply still works.
+     */
+    static candidates(file: AgentContentFile | null, flags: string[], elapsedMin: number = Infinity): AgentContentFile | null {
+        if (!file) return file;
+        const have = new Set(flags);
+        return {
+            ...file,
+            entries: file.entries.filter(e => {
+                if ((e.unless || []).some(f => have.has(f))) return false;
+                const open = (Number(e.unlock_after_minutes) > 0 ? elapsedMin >= Number(e.unlock_after_minutes) : true)
+                    && (e.requires || []).every(f => have.has(f));
+                return open || !!String(e.locked_text ?? '').trim();
+            }),
+        };
+    }
+
     /** Pure gating step (deterministic, unit-tested). */
     static gate(entry: AgentContentEntry | undefined, flags: string[], missText: string, elapsedMin: number = Infinity): Omit<LookupResult, 'method'> {
         if (!entry) return { hit: false, locked: false, text: missText, setFlags: [] };
         const have = new Set(flags);
+        if ((entry.unless || []).some(f => have.has(f))) return { hit: false, locked: false, text: missText, entry: entry.id, setFlags: [] };
         // Time lock (optional) combines with the flag requirements: both must hold.
         const timeOk = !(Number(entry.unlock_after_minutes) > 0) || elapsedMin >= Number(entry.unlock_after_minutes);
         if (timeOk && (entry.requires || []).every(f => have.has(f))) {
@@ -141,14 +162,15 @@ export class AgentContentService {
         ctx: ClassifyContext = {},
         elapsedMin: number = Infinity
     ): Promise<LookupResult> {
-        let entry = this.exactMatch(file, action);
+        const live = this.candidates(file, flags, elapsedMin);
+        let entry = this.exactMatch(live, action);
         let method: LookupResult['method'] = entry ? 'exact' : 'none';
         let classifier_ms: number | undefined;
-        if (!entry && file?.entries.length && this.normalise(action)) {
-            const c = await this.classify(action, file.entries, ctx);
+        if (!entry && live?.entries.length && this.normalise(action)) {
+            const c = await this.classify(action, live.entries, ctx);
             classifier_ms = c.ms;
             if (c.id) {
-                entry = file.entries.find(e => e.id === c.id);
+                entry = live.entries.find(e => e.id === c.id);
                 method = 'classifier';
             } else {
                 method = 'none';

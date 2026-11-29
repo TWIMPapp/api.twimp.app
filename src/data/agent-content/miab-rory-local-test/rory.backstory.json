@@ -1,11 +1,10 @@
 {
-  "placeholder": true,
   "note": "SAMPLE CONTENT (Bournemouth test trail), written by Grok Bot to exercise the prototype. Nadia owns the real backstory. The van memory is gated on latch_open (the draught smells of diesel).",
   "entries": [
     {
       "id": "name",
-      "check": "remember my own name",
       "text": "Rory.",
+      "check": "remember my own name",
       "examples": [
         "what's your name",
         "who are you"
@@ -13,8 +12,8 @@
     },
     {
       "id": "last_night",
-      "check": "remember what happened last night before I woke up here",
       "text": "I had finished work and was driving home to Corfe Mullen but I needed to pop in to the Tesco in Broadstone to grab an onion.  There wasn't a space outside so I turned left behind the Wetherspoons (Black Stream) and parked up that road, quite far up.  I walked down to the Tesco's, got the onion and a bottle of wine.  Walked back to the car, I remember opening the back door and putting the wine on the back seat.  And then... nothing.",
+      "check": "remember what happened last night before I woke up here",
       "examples": [
         "what happened last night",
         "what's the last thing you remember",
@@ -23,8 +22,8 @@
     },
     {
       "id": "work",
-      "check": "remember what I do for work",
       "text": "Marketing, I do website optimisation, write ads, blog content, that sort of thing.",
+      "check": "remember what I do for work",
       "examples": [
         "what's your job",
         "what do you do"
@@ -32,12 +31,62 @@
     },
     {
       "id": "last_person",
-      "check": "remember the last person I spoke to",
       "text": "Umm... the girl at Tesco's I guess.  There was a guy stood outside of spoons smoking who looked a bit weird but I don't think he even looked at me.",
+      "check": "remember the last person I spoke to",
       "examples": [
         "Who was the last person you spoke to?",
         "Who did you see last?"
       ]
+    },
+    {
+      "id": "braille_general",
+      "text": "Braille comes in cells of three rows of two dots. Letters and numbers use the same symbols. I only remember three letters: A, L and R.",
+      "check": "remember what I know about braille",
+      "examples": [
+        "do you know braille",
+        "can you read braille",
+        "what do you know about braille",
+        "how does braille work",
+        "do you know any braille"
+      ]
+    },
+    {
+      "id": "braille_a",
+      "text": "A is a single dot, top left.",
+      "check": "remember what the letter A looks like in braille",
+      "examples": [
+        "what does A look like in braille",
+        "do you know the letter A in braille"
+      ]
+    },
+    {
+      "id": "braille_l",
+      "text": "L is a line. I can't remember which side, but it looks like an l.",
+      "check": "remember what the letter L looks like in braille",
+      "examples": [
+        "what does L look like in braille",
+        "do you know the letter L in braille"
+      ]
+    },
+    {
+      "id": "braille_r",
+      "text": "R is three dots in a line with the middle one on the other side. I only remember it because I once had to write my name and the shape reminded me of Tetris.",
+      "check": "remember what the letter R looks like in braille",
+      "examples": [
+        "what does R look like in braille",
+        "do you know the letter R in braille"
+      ]
+    },
+    {
+      "id": "braille_numbers",
+      "text": "Numbers use the same symbols as letters. The A shape is also 1.",
+      "check": "remember whether numbers in braille look different from letters",
+      "examples": [
+        "are numbers different from letters in braille",
+        "how do you write numbers in braille",
+        "what is the number 1 in braille"
+      ]
     }
-  ]
+  ],
+  "placeholder": true
 }

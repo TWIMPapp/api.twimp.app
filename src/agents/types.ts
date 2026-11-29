@@ -14,6 +14,8 @@ export interface AgentContentEntry {
     text: string;
     /** All of these flags must be set on the session for the entry to resolve. */
     requires?: string[];
+    /** The entry is unavailable (as if absent) once ANY of these flags is set. With `requires`/`sets` this makes a step-by-step chain: step N requires flag N-1, sets flag N, and stops once flag N is set. */
+    unless?: string[];
     /** Flags added to the session when the entry resolves. */
     sets?: string[];
     /** Optional text when the check matches but `requires` isn't met. Sent verbatim as Rory's only reply. Without it a locked entry reads as a miss. */

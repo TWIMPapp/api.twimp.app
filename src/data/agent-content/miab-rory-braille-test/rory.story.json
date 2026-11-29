@@ -1,5 +1,5 @@
 {
-  "note": "BRAILLE TEST COPY of miab-rory-local-test (seeded from Supabase live content 28 Nov 2026) with phone_back reworded and phone_back_dots added.",
+  "note": "SAMPLE CONTENT (Bournemouth test trail). Ross's examples (see, hear, writing, Wi-Fi) plus Grok Bot placeholders. Nadia owns the real story text. Latch chain: listen to the tapping -> heard_tap -> tap back on the latch -> latch_open -> gap + van memory.",
   "entries": [
     {
       "id": "look_around",
@@ -45,32 +45,185 @@
       ]
     },
     {
-      "id": "phone_back",
-      "text": "The back of the phone is smooth, cheap plastic. Wait, there are tiny raised bumps, in little groups. It feels like braille, but I don't know the alphabet.",
+      "id": "back_cell_1",
+      "sets": [
+        "back_cell_1_felt"
+      ],
+      "text": "The back is smooth, cheap plastic. Wait, there are tiny raised dots, like braille. The first one is like the top left corner of a box, three dots.",
       "check": "look at or feel the back or outside case of my phone",
+      "unless": [
+        "back_cell_1_felt"
+      ],
       "examples": [
         "is there anything written on the back of your phone",
         "turn the phone over",
         "what does the phone case look like",
         "feel the back of the phone",
-        "what's on the back of the phone"
+        "what's on the back of the phone",
+        "feel the dots on the back of the phone"
       ]
     },
     {
-      "id": "phone_back_dots",
-      "check": "feel along the raised dots (braille) on the back of the phone and describe the groups of dots",
-      "examples": [
-        "describe the dots",
-        "what are the dots like",
-        "describe the first group of dots",
-        "what's the next group",
-        "next ones",
-        "say that again",
-        "what's the 3rd group",
-        "how many groups of dots are there",
-        "feel the bumps on the back of the phone"
+      "id": "back_cell_2",
+      "sets": [
+        "back_cell_2_felt"
       ],
-      "text": "There are 12 groups of dots in a row. Each group is a cell of 6 positions, 3 rows of 2 (top, middle, bottom; left and right). Only the raised positions are listed.\nGroup 1: bottom right only\nGroup 2: bottom right only\nGroup 3: top left, middle left and top right\nGroup 4: top left, middle left and bottom left\nGroup 5: bottom left, top right, middle right and bottom right\nGroup 6: top left only\nGroup 7: top left, top right and middle right\nGroup 8: bottom right only\nGroup 9: bottom right only\nGroup 10: top left, bottom left and top right\nGroup 11: top left, bottom left, top right and bottom right\nGroup 12: top left, bottom left, top right and bottom right"
+      "text": "Then a bigger space. Second is a line, three dots on top of each other.",
+      "check": "feel the next raised dot shape along the back of my phone",
+      "unless": [
+        "back_cell_2_felt"
+      ],
+      "examples": [
+        "next one",
+        "what's next",
+        "go on",
+        "feel the next one",
+        "keep feeling",
+        "what about the next one",
+        "and the next",
+        "feel along the dots"
+      ],
+      "requires": [
+        "back_cell_1_felt"
+      ]
+    },
+    {
+      "id": "back_cell_3",
+      "sets": [
+        "back_cell_3_felt"
+      ],
+      "text": "Next, just one, top left.",
+      "check": "feel the next raised dot shape along the back of my phone",
+      "unless": [
+        "back_cell_3_felt"
+      ],
+      "examples": [
+        "next one",
+        "what's next",
+        "go on",
+        "feel the next one",
+        "keep feeling",
+        "what about the next one",
+        "and the next",
+        "feel along the dots"
+      ],
+      "requires": [
+        "back_cell_2_felt"
+      ]
+    },
+    {
+      "id": "back_cell_4",
+      "sets": [
+        "back_cell_4_felt"
+      ],
+      "text": "Then top right corner of a box.",
+      "check": "feel the next raised dot shape along the back of my phone",
+      "unless": [
+        "back_cell_4_felt"
+      ],
+      "examples": [
+        "next one",
+        "what's next",
+        "go on",
+        "feel the next one",
+        "keep feeling",
+        "what about the next one",
+        "and the next",
+        "feel along the dots"
+      ],
+      "requires": [
+        "back_cell_3_felt"
+      ]
+    },
+    {
+      "id": "back_cell_5",
+      "sets": [
+        "back_cell_5_felt"
+      ],
+      "text": "Then a bigger space... um... the top row, then a gap, and the bottom left.",
+      "check": "feel the next raised dot shape along the back of my phone",
+      "unless": [
+        "back_cell_5_felt"
+      ],
+      "examples": [
+        "next one",
+        "what's next",
+        "go on",
+        "feel the next one",
+        "keep feeling",
+        "what about the next one",
+        "and the next",
+        "feel along the dots"
+      ],
+      "requires": [
+        "back_cell_4_felt"
+      ]
+    },
+    {
+      "id": "back_cell_6",
+      "sets": [
+        "back_cell_6_felt"
+      ],
+      "text": "Then... top row and bottom row.",
+      "check": "feel the next raised dot shape along the back of my phone",
+      "unless": [
+        "back_cell_6_felt"
+      ],
+      "examples": [
+        "next one",
+        "what's next",
+        "go on",
+        "feel the next one",
+        "keep feeling",
+        "what about the next one",
+        "and the next",
+        "feel along the dots"
+      ],
+      "requires": [
+        "back_cell_5_felt"
+      ]
+    },
+    {
+      "id": "back_cell_7",
+      "sets": [
+        "back_cell_7_felt"
+      ],
+      "text": "A bigger space, then another one of those.",
+      "check": "feel the next raised dot shape along the back of my phone",
+      "unless": [
+        "back_cell_7_felt"
+      ],
+      "examples": [
+        "next one",
+        "what's next",
+        "go on",
+        "feel the next one",
+        "keep feeling",
+        "what about the next one",
+        "and the next",
+        "feel along the dots"
+      ],
+      "requires": [
+        "back_cell_6_felt"
+      ]
+    },
+    {
+      "id": "back_cells_done",
+      "text": "That's all of them.",
+      "check": "feel the next raised dot shape along the back of my phone",
+      "examples": [
+        "next one",
+        "what's next",
+        "go on",
+        "feel the next one",
+        "keep feeling",
+        "what about the next one",
+        "and the next",
+        "feel along the dots"
+      ],
+      "requires": [
+        "back_cell_7_felt"
+      ]
     },
     {
       "id": "clothing",
@@ -87,7 +240,7 @@
       "sets": [
         "found_ticket"
       ],
-      "text": "Yes!! Err... it's cardboard, no wait, 4 pieces.  Hold on, I can't read them without my phone.  There's M, XX and 14 and FL. What does that mean!?",
+      "text": "Yes!! A folded bit of paper. In the phone light I can see a golf ball and a chain link drawn side by side, three times in a column, the top and bottom pairs crossed out.",
       "check": "search inside my pockets for anything",
       "examples": [
         "check your pockets",

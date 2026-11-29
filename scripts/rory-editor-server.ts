@@ -99,6 +99,7 @@ function cleanEntries(raw: any, kind: ContentKind = 'story'): { entries?: AgentC
         const lt = String(e?.locked_text ?? '').trim(); if (lt) out.locked_text = lt;
         const rq = strList(e.requires); if (rq.length) out.requires = rq;
         const st = strList(e.sets); if (st.length) out.sets = st;
+        const un = strList(e.unless); if (un.length && kind !== 'timeline') out.unless = un;
         entries.push(out);
     }
     return { entries };
