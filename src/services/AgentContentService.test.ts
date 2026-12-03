@@ -171,3 +171,86 @@ test('a specific place still matches after vague-search handling', async () => {
     assert.equal(back.entry, 'back_cell_1');
     assert.equal(back.hit, true);
 });
+
+test('isChainAdvance and isChainRepeat recognise Ross\'s phrasing', () => {
+    const yes = ['L. Next', 'Next', 'next', 'OK, what did you find?', 'what did you find?', 'Move on to the next one', 'move on', "what's next", 'keep going', 'keep feeling', 'go on', 'what have you found', 'the next one along'];
+    const no = ['look at the back of my phone', 'check your pockets', 'are you sure?', 'next to the wall', 'feel the floor'];
+    for (const s of yes) assert.equal(S.isChainAdvance(s), true, s);
+    for (const s of no) assert.equal(S.isChainAdvance(s), false, s);
+    assert.equal(S.isChainRepeat('say that again'), true);
+    assert.equal(S.isChainRepeat('what was the last one'), true);
+    assert.equal(S.isChainRepeat('L. Next'), false);
+});
+
+test('braille chain: next/move on/what did you find always advance, never re-serve a given cell', async () => {
+    const story = S.loadFile('miab-rory-local-test', 'rory', 'story');
+    assert.ok(story);
+    // Hostile classifier always re-picks cell 2 if it is still a candidate — the bug Ross hit.
+    S.classify = async () => ({ id: 'back_cell_2', ms: 0 });
+    const log = { trailRef: 't', agentId: 'rory', kind: 'story' as const };
+    let flags: string[] = [];
+    let revealed: string[] = [];
+    const run = async (action: string, player?: string) => {
+        const r = await S.lookup(story, action, flags, 'nothing there', log, { player: player || action }, Infinity, revealed);
+        if (r.hit) {
+            flags = [...new Set([...flags, ...r.setFlags])];
+            if (r.entry && r.method !== 'repeat') revealed = [...new Set([...revealed, r.entry])];
+        }
+        return r;
+    };
+    const r1 = await run('look at or feel the back or outside case of my phone');
+    assert.equal(r1.entry, 'back_cell_1');
+    assert.equal(r1.hit, true);
+
+    const prompts: [string, string][] = [
+        ['feel the next raised dot pattern along on the back of my phone', "That could be the letter F, what's the next one along?"],
+        ['feel the next raised dot pattern along on the back of my phone', 'L. Next'],
+        ['feel around', 'OK, what did you find?'],
+        ['feel the next raised dot pattern after the second one on the back of my phone', 'Move on to the next one'],
+        ['x', "what's next"],
+        ['x', 'keep going'],
+        ['x', 'next one'],
+    ];
+    const wantIds = ['back_cell_2', 'back_cell_3', 'back_cell_4', 'back_cell_5', 'back_cell_6', 'back_cell_7', 'back_cells_done'];
+    const wantSnips = ['a line', 'just one', 'top right corner', 'the top row, then a gap', 'top row and bottom row', 'another one of those', "That's all of them."];
+    for (let i = 0; i < wantIds.length; i++) {
+        const r = await run(prompts[i][0], prompts[i][1]);
+        assert.equal(r.entry, wantIds[i], `step ${wantIds[i]} from "${prompts[i][1]}" got ${r.entry} (${r.method}): ${r.text}`);
+        assert.equal(r.hit, true, wantIds[i]);
+        assert.ok(r.text.includes(wantSnips[i]), r.text);
+    }
+    const again = await run('next one', 'next');
+    assert.equal(again.entry, 'back_cells_done');
+    assert.notEqual(again.entry, 'back_cell_2');
+    const rep = await run('say that again', 'say that again');
+    assert.equal(rep.entry, 'back_cell_7');
+    assert.equal(rep.method, 'repeat');
+    assert.deepEqual(rep.setFlags, []);
+    S.classify = async () => ({ id: null, ms: 0 });
+});
+
+test('flagsFromHits recovers a missing cell flag so the next cell opens', async () => {
+    const story = S.loadFile('miab-rory-local-test', 'rory', 'story');
+    const rec = S.flagsFromHits(['back_cell_1_felt'], [
+        { outcome: 'hit', matched_id: 'back_cell_1', sets: ['back_cell_1_felt'], flags_after: ['back_cell_1_felt'] },
+        { outcome: 'hit', matched_id: 'back_cell_2', sets: ['back_cell_2_felt'], flags_after: ['back_cell_1_felt', 'back_cell_2_felt'] },
+    ]);
+    assert.ok(rec.flags.includes('back_cell_2_felt'));
+    assert.deepEqual(rec.revealedIds, ['back_cell_1', 'back_cell_2']);
+    S.classify = async () => ({ id: 'back_cell_2', ms: 0 });
+    const r = await S.lookup(
+        story,
+        'feel the next raised dot pattern along on the back of my phone',
+        rec.flags,
+        'nothing there',
+        { trailRef: 't', agentId: 'rory', kind: 'story' },
+        { player: 'L. Next' },
+        Infinity,
+        rec.revealedIds
+    );
+    assert.equal(r.entry, 'back_cell_3');
+    assert.equal(r.hit, true);
+    assert.ok(r.text.includes('just one'));
+    assert.notEqual(r.entry, 'back_cell_2');
+    S.classify = async () => ({ id: null, ms: 0 });
+});

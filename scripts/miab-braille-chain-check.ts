@@ -26,5 +26,35 @@ process.env.AGENT_MODEL_PROVIDER = 'stub';
     assert.match(await rem('what does R look like in braille'), /Tetris/);
     assert.match(await rem('are numbers different from letters in braille'), /A shape is also 1/);
     assert.equal(await rem('what does B look like in braille'), "I can't remember");
+    // Ross's stuck session: a classifier that always returns back_cell_2 must not stall the chain.
+    S.classify = async () => ({ id: 'back_cell_2', ms: 0 });
+    flags = [];
+    let revealed: string[] = [];
+    const run2 = async (action: string, player: string) => {
+        const r = await S.lookup(story, action, flags, 'nothing there', { trailRef: 't', agentId: 'rory', kind: 'story' }, { player }, Infinity, revealed);
+        if (r.hit) {
+            flags = [...new Set([...flags, ...r.setFlags])];
+            if (r.entry && r.method !== 'repeat') revealed = [...new Set([...revealed, r.entry])];
+        }
+        return r;
+    };
+    assert.equal((await run2('feel the back of the phone', 'feel the back of the phone')).entry, 'back_cell_1');
+    const phrases: [string, string][] = [
+        ["That could be the letter F, what's the next one along?", 'back_cell_2'],
+        ['L. Next', 'back_cell_3'],
+        ['OK, what did you find?', 'back_cell_4'],
+        ['Move on to the next one', 'back_cell_5'],
+        ["what's next", 'back_cell_6'],
+        ['keep going', 'back_cell_7'],
+        ['next', 'back_cells_done'],
+    ];
+    for (const [player, id] of phrases) {
+        const r = await run2('feel the next raised dot pattern along on the back of my phone', player);
+        assert.equal(r.entry, id, `${player} -> ${r.entry} (${r.method}) ${r.text}`);
+        assert.ok(r.hit);
+    }
+    const stuck = await run2('feel the next raised dot pattern after the second one on the back of my phone', 'Move on to the next one');
+    assert.equal(stuck.entry, 'back_cells_done');
     console.log('braille chain + remember checks ok');
+
 })().catch(e => { console.error(e); process.exit(1); });

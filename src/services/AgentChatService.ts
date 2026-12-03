@@ -243,8 +243,14 @@ export async function runAgentTurn(opts: {
     const newEvents: ChatEvent[] = [event('player', opts.text)];
     const debug: ToolDebug[] = [];
     chat.playerTurns += 1;
+    // Effective flags include sets already recorded on prior examine hits, so a
+    // chain cannot stall if session flags lagged behind a saved debug row.
+    const allDebug = () => [...(chat.debug || []), ...debug];
+    const getFlags = () => AgentContentService.flagsFromHits(opts.getFlags(), allDebug()).flags;
+    const revealedIds = () => AgentContentService.flagsFromHits(opts.getFlags(), allDebug()).revealedIds;
+    const addFlags = opts.addFlags;
     // Anything due on the timeline is texted first (the player's own line stays on top).
-    const tl = await fireDueTimeline({ agent, trailRef, chat, getFlags: opts.getFlags, addFlags: opts.addFlags });
+    const tl = await fireDueTimeline({ agent, trailRef, chat, getFlags, addFlags });
     newEvents.push(...tl.events);
     const elapsedMin = elapsedMinutes(chat);
     let base = sanitizeHistory(chat.modelMessages);
@@ -264,6 +270,16 @@ export async function runAgentTurn(opts: {
     const usage: TurnUsage = { input_tokens: 0, output_tokens: 0, model_calls: 0, classifier_calls: 0, classifier_ms: 0 };
 
     let recommendedReply: string | null = null;
+    // If the player asked to go next, resolve the next chain step now so a turn
+    // still advances even when Rory does not call examine.
+    let pendingAdvance: Awaited<ReturnType<typeof AgentContentService.lookup>> | null = null;
+    if (story && AgentContentService.isChainAdvance(opts.text) && !AgentContentService.isVagueSearch(opts.text)) {
+        const pre = await AgentContentService.lookup(
+            story, opts.text, getFlags(), agent.examineMiss,
+            { trailRef, agentId: agent.id, kind: 'story' }, classifyCtx, elapsedMin, revealedIds()
+        );
+        if (pre.hit) pendingAdvance = pre;
+    }
     try {
         for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
             const r = await runModelTurn({ model: agent.model, system: agent.systemPrompt, messages, tools: TOOLS, maxTokens: MAX_TOKENS });
@@ -301,17 +317,18 @@ export async function runAgentTurn(opts: {
                         continue;
                     }
                     const res = await AgentContentService.lookup(
-                        isExamine ? story : backstory, action, opts.getFlags(),
+                        isExamine ? story : backstory, action, getFlags(),
                         isExamine ? agent.examineMiss : agent.rememberMiss,
                         { trailRef, agentId: agent.id, kind },
                         classifyCtx,
-                        elapsedMin
+                        elapsedMin,
+                        revealedIds()
                     );
                     if (res.method === 'classifier' || (res.method === 'none' && res.classifier_ms)) {
                         usage.classifier_calls += 1;
                         usage.classifier_ms += res.classifier_ms || 0;
                     }
-                    const flagsAfter = res.setFlags.length ? opts.addFlags(res.setFlags) : opts.getFlags();
+                    const flagsAfter = res.setFlags.length ? addFlags(res.setFlags) : getFlags();
                     debug.push({
                         turn: chat.playerTurns, tool: isExamine ? 'examine' : 'remember', action,
                         method: res.method, matched_id: res.entry ?? null,
@@ -366,6 +383,21 @@ export async function runAgentTurn(opts: {
         return { ok: true, newEvents: fb, debug, usage, provider: provider || 'error', model: model || agent.model, latency_ms: Date.now() - t0 };
     }
 
+    // Player asked to go next but Rory didn't examine (or rematched a spent step):
+    // serve the pre-resolved next cell so the chain cannot stall.
+    const examineHit = debug.find(d => d.tool === 'examine' && d.outcome === 'hit');
+    if (pendingAdvance?.hit && (!examineHit || (pendingAdvance.entry && examineHit.matched_id !== pendingAdvance.entry))) {
+        const flagsAfter = pendingAdvance.setFlags.length ? addFlags(pendingAdvance.setFlags) : getFlags();
+        debug.push({
+            turn: chat.playerTurns, tool: 'examine', action: opts.text,
+            method: pendingAdvance.method, matched_id: pendingAdvance.entry ?? null,
+            outcome: 'hit', sets: pendingAdvance.setFlags, flags_after: flagsAfter,
+            result: pendingAdvance.text,
+        });
+        recommendedReply = pendingAdvance.text;
+        const lastAgent = [...newEvents].reverse().find(e => e.kind === 'agent');
+        if (lastAgent) lastAgent.text = moderateAgentOutput(pendingAdvance.text);
+    }
     // Never silent: if Rory produced no line at all this turn, send the
     // recommended examine text as is, or a short in-character fallback.
     if (!newEvents.some(e => e.kind === 'agent')) {

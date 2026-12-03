@@ -11,7 +11,7 @@ import type { AgentContentEntry } from '../src/agents/types';
 const CHECK_FIRST = 'look at or feel the back or outside case of my phone';
 const CHECK_NEXT = 'feel the next raised dot shape along the back of my phone';
 const FIRST_EX = ['is there anything written on the back of your phone', 'turn the phone over', 'what does the phone case look like', 'feel the back of the phone', "what's on the back of the phone", 'feel the dots on the back of the phone'];
-const NEXT_EX = ['next one', "what's next", 'go on', 'feel the next one', 'keep feeling', 'what about the next one', 'and the next', 'feel along the dots'];
+const NEXT_EX = ['next one', "what's next", 'go on', 'feel the next one', 'keep feeling', 'what about the next one', 'and the next', 'feel along the dots', 'next', 'move on', 'move on to the next one', 'keep going', 'what did you find', 'what did you find?', "what's the next one", 'the next one along', 'feel further along'];
 
 // Ross's wording (t1825u), close to verbatim. "A bigger space" marks the gaps between the groups 1 / 3 / 2 / 1.
 const CELLS = [
