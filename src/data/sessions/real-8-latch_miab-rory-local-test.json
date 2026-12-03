@@ -1,0 +1,14 @@
+{
+  "userId": "real-8-latch",
+  "trail": "miab-rory-local-test",
+  "task": 1,
+  "retries": 0,
+  "playStart": 1795806925277,
+  "path": "0",
+  "state": "",
+  "items": [],
+  "input": {
+    "__flags": "[\"found_latch\",\"heard_tap\",\"latch_open\",\"remembered_van\"]"
+  },
+  "lastAWTY": 1795806925275
+}

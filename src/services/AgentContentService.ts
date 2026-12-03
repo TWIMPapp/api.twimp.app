@@ -4,15 +4,7 @@
 //  3. Otherwise a tiny classifier call (no persona, never sees any response
 //     text; gets the player's last message + Rory's previous line for purpose)
 //     picks exactly one entry id or "none".
-//  4. A vague/blanket search (check everywhere, check everything, search the
-//     whole box, or a long list of places at once) never matches an entry and
-//     never counts as an empty find. Rory is told to push back instead.
-//  5. If the player asks to go next / move on / keep going / what did you find,
-//     the unique next step of an already-started requires/sets/unless chain is
-//     chosen directly (no classifier). An explicit "repeat" / "say that again"
-//     re-serves the last revealed step only. Already-given chain steps never
-//     re-enter the candidate pool.
-//  6. Deterministic flag + time gating (unlock_after_minutes, measured from chat.startedAt). A regular hit is a recommended reply (Rory may send it as is, paraphrase, or adapt). A locked_text hit is sent verbatim as Rory's only reply. An empty text or empty locked_text is treated as a miss.
+//  4. Deterministic flag + time gating (unlock_after_minutes, measured from chat.startedAt). A regular hit is a recommended reply (Rory may send it as is, paraphrase, or adapt). A locked_text hit is sent verbatim as Rory's only reply. An empty text or empty locked_text is treated as a miss.
 import fs from 'fs';
 import path from 'path';
 import type { AgentContentEntry, AgentContentFile } from '../agents/types';
@@ -26,18 +18,16 @@ export type ContentKind = 'story' | 'backstory' | 'timeline';
 export const CONTENT_DIR = process.env.AGENT_CONTENT_DIR || path.join(process.cwd(), 'src/data/agent-content');
 const MATCH_LOG = process.env.AGENT_MATCH_LOG || path.join(process.cwd(), 'src/data/agent-sessions/match-log.jsonl');
 
-export const VAGUE_SEARCH_TEXT = 'The request is too vague to check.';
-
 export interface LookupResult {
     hit: boolean;
     /** True when an entry matched but its requirements weren't met. */
     locked: boolean;
-    /** True when the action or the player's message is a blanket/vague search. */
-    vague?: boolean;
     text: string;
     entry?: string;
     setFlags: string[];
-    method: 'exact' | 'classifier' | 'none' | 'vague' | 'advance' | 'repeat';
+    /** Optional fixed pause (seconds) from the entry, applied before the reply. */
+    delaySeconds?: number;
+    method: 'exact' | 'classifier' | 'none';
     classifier_ms?: number;
 }
 
@@ -56,24 +46,6 @@ export class AgentContentService {
             .trim()
             .replace(/^(the|a|an|my|your|that|this)\s+/, '')
             .trim();
-    }
-
-    /**
-     * True for a blanket search ("check everywhere", "check everything",
-     * "search the whole box", "anything on you", or a long list of places at
-     * once). A request scoped to one named place is not vague, even if it
-     * says "everything in your pockets".
-     */
-    static isVagueSearch(input: string): boolean {
-        const q = this.normalise(input);
-        if (!q) return false;
-        const placeRe = /\b(walls?|floor|ceiling|lid|roof|pockets?|clothes|clothing|jacket|phone|sides?|bottom|corners?|body|hands?|shoes?|trainers?|jeans)\b/g;
-        const places = new Set((q.match(placeRe) || []).map(p => p.replace(/s$/, '')));
-        const oneNamedPlace = places.size === 1;
-        if (/\b(every\s*where|the whole box|the entire box|all over)\b/.test(q)) return true;
-        if (/\bevery\s*thing\b/.test(q)) return !(oneNamedPlace);
-        if (/\bany(thing)? on (you|me|myself)\b/.test(q) && !/\bpockets?\b/.test(q)) return true;
-        return places.size >= 3;
     }
 
     static filePath(trailRef: string, agentId: string, kind: ContentKind): string {
@@ -153,91 +125,13 @@ export class AgentContentService {
      * locked (flags/time not met) with no `locked_text` (they would only have read as a miss).
      * Locked entries WITH locked_text stay, so their verbatim locked reply still works.
      */
-    /** True when the player (or Rory's action) is asking to go on to the next step of a chain already in progress. */
-    static isChainAdvance(input: string): boolean {
-        const q = this.normalise(input);
-        if (!q) return false;
-        if (/\b(what('?s| is) next|what about the next|the next one|next one|and the next|keep (going|feeling)|move on|go on|feel further|further along|what did you find|what have you found|what did you get)\b/.test(q)) return true;
-        // "next" as a command, including after a decoded letter: "L. Next", "ok next"
-        if (/\bnext\b/.test(q) && !/\bnext (to|week|time|door|day|month|year)\b/.test(q)) return true;
-        return false;
-    }
-
-    /** True when the player is asking to hear the last revealed chain step again. */
-    static isChainRepeat(input: string): boolean {
-        const q = this.normalise(input);
-        if (!q) return false;
-        return /\b(say (that|it) again|repeat( that| it| the last)?|what was the (last|previous) one|the last one again|read (that|it|the last one) again)\b/.test(q);
-    }
-
-    /**
-     * Rebuild effective flags and already-revealed entry ids from prior examine hits
-     * (debug log). Recovers a chain if session flags lagged behind a saved hit.
-     */
-    static flagsFromHits(flags: string[], debug?: Array<{ outcome?: string; sets?: string[]; flags_after?: string[]; matched_id?: string | null }>): { flags: string[]; revealedIds: string[] } {
-        const extra: string[] = [];
-        const revealedIds: string[] = [];
-        for (const d of debug || []) {
-            if (d.outcome === 'hit' && d.matched_id) revealedIds.push(d.matched_id);
-            if (d.outcome === 'hit' && d.sets?.length) extra.push(...d.sets);
-            if (d.flags_after?.length) extra.push(...d.flags_after);
-        }
-        return { flags: [...new Set([...flags, ...extra])], revealedIds: [...new Set(revealedIds)] };
-    }
-
-    /**
-     * The unique next step of a requires/sets/unless chain that has already started
-     * (a predecessor with the same check has set a required flag).
-     */
-    static nextInChain(file: AgentContentFile | null, flags: string[], elapsedMin: number = Infinity, revealedIds: string[] = []): AgentContentEntry | undefined {
-        if (!file) return undefined;
-        const have = new Set(flags);
-        const live = this.candidates(file, flags, elapsedMin, revealedIds);
-        const linked = (e: AgentContentEntry) => (file.entries.some(prev =>
-            prev.id !== e.id && (prev.sets || []).some(f => (e.requires || []).includes(f) && have.has(f))
-        ));
-        const nexts = (live?.entries || []).filter(e => {
-            const req = e.requires || [];
-            if (!req.length || revealedIds.includes(e.id)) return false;
-            return linked(e);
-        });
-        if (nexts.length === 1) return nexts[0];
-        // Several chains may be open; only auto-pick when a single sibling shares its predecessor's check.
-        if (nexts.length > 1) {
-            const sameCheck = nexts.filter(e => file.entries.some(prev =>
-                prev.id !== e.id
-                && this.normalise(prev.check) === this.normalise(e.check)
-                && (prev.sets || []).some(f => (e.requires || []).includes(f) && have.has(f))
-            ));
-            return sameCheck.length === 1 ? sameCheck[0] : undefined;
-        }
-        return undefined;
-    }
-
-    /** The most recently revealed step of a chain (hidden by `unless`), for an explicit repeat. */
-    static lastInChain(file: AgentContentFile | null, flags: string[], revealedIds: string[] = []): AgentContentEntry | undefined {
-        if (!file) return undefined;
-        const have = new Set(flags);
-        const done = file.entries.filter(e => {
-            const unless = e.unless || [];
-            if (!unless.length) return false;
-            if (revealedIds.includes(e.id)) return true;
-            return unless.some(f => have.has(f)) && (e.sets || []).every(f => have.has(f));
-        });
-        const last = done.filter(e => !done.some(later => (later.requires || []).some(f => (e.sets || []).includes(f))));
-        return last.length === 1 ? last[0] : undefined;
-    }
-
-    static candidates(file: AgentContentFile | null, flags: string[], elapsedMin: number = Infinity, revealedIds: string[] = []): AgentContentFile | null {
+    static candidates(file: AgentContentFile | null, flags: string[], elapsedMin: number = Infinity): AgentContentFile | null {
         if (!file) return file;
         const have = new Set(flags);
         return {
             ...file,
             entries: file.entries.filter(e => {
                 if ((e.unless || []).some(f => have.has(f))) return false;
-                // A one-shot chain step already given this chat stays out of the candidate pool,
-                // even if its unless-flag has not yet shown up in session flags.
-                if ((e.unless || []).length && revealedIds.includes(e.id)) return false;
                 const open = (Number(e.unlock_after_minutes) > 0 ? elapsedMin >= Number(e.unlock_after_minutes) : true)
                     && (e.requires || []).every(f => have.has(f));
                 return open || !!String(e.locked_text ?? '').trim();
@@ -255,9 +149,9 @@ export class AgentContentService {
         if (timeOk && (entry.requires || []).every(f => have.has(f))) {
             // An empty response is treated as a miss (lets authors stub entries).
             if (!String(entry.text ?? '').trim()) return { hit: false, locked: false, text: missText, entry: entry.id, setFlags: [] };
-            return { hit: true, locked: false, text: entry.text, entry: entry.id, setFlags: entry.sets || [] };
+            return { hit: true, locked: false, text: entry.text, entry: entry.id, setFlags: entry.sets || [], delaySeconds: Number(entry.delay_seconds) > 0 ? Number(entry.delay_seconds) : undefined };
         }
-        if (String(entry.locked_text ?? '').trim()) return { hit: false, locked: true, text: entry.locked_text!, entry: entry.id, setFlags: [] };
+        if (String(entry.locked_text ?? '').trim()) return { hit: false, locked: true, text: entry.locked_text!, entry: entry.id, setFlags: [], delaySeconds: Number(entry.delay_seconds) > 0 ? Number(entry.delay_seconds) : undefined };
         return { hit: false, locked: false, text: missText, entry: entry.id, setFlags: [] };
     }
 
@@ -268,36 +162,10 @@ export class AgentContentService {
         missText: string,
         logCtx: { trailRef: string; agentId: string; kind: ContentKind },
         ctx: ClassifyContext = {},
-        elapsedMin: number = Infinity,
-        revealedIds: string[] = []
+        elapsedMin: number = Infinity
     ): Promise<LookupResult> {
-        if (this.isVagueSearch(action) || this.isVagueSearch(ctx.player || '')) {
-            const res: LookupResult = { hit: false, locked: false, vague: true, text: VAGUE_SEARCH_TEXT, setFlags: [], method: 'vague' };
-            this.log({ ...logCtx, action, method: 'vague', matched_id: null, outcome: 'vague', player: ctx.player || undefined });
-            return res;
-        }
-        const live = this.candidates(file, flags, elapsedMin, revealedIds);
-        const player = ctx.player || '';
-
-        if (this.isChainRepeat(action) || this.isChainRepeat(player)) {
-            const last = this.lastInChain(file, flags, revealedIds);
-            if (last && String(last.text ?? '').trim()) {
-                const res: LookupResult = { hit: true, locked: false, text: last.text, entry: last.id, setFlags: [], method: 'repeat' };
-                this.log({ ...logCtx, action, method: 'repeat', matched_id: last.id, outcome: 'hit', player: player || undefined });
-                return res;
-            }
-        }
-
-        if (this.isChainAdvance(action) || this.isChainAdvance(player)) {
-            const next = this.nextInChain(file, flags, elapsedMin, revealedIds);
-            if (next) {
-                const res = { ...this.gate(next, flags, missText, elapsedMin), method: 'advance' as const };
-                this.log({ ...logCtx, action, method: 'advance', matched_id: next.id, outcome: res.hit ? 'hit' : res.locked ? 'locked' : 'miss', player: player || undefined });
-                return res;
-            }
-        }
-
-        let entry = this.exactMatch(live, action) || (player ? this.exactMatch(live, player) : undefined);
+        const live = this.candidates(file, flags, elapsedMin);
+        let entry = this.exactMatch(live, action);
         let method: LookupResult['method'] = entry ? 'exact' : 'none';
         let classifier_ms: number | undefined;
         if (!entry && live?.entries.length && this.normalise(action)) {
@@ -309,12 +177,6 @@ export class AgentContentService {
             } else {
                 method = 'none';
             }
-        }
-        // Never re-serve a one-shot chain step already given; advance instead if we can.
-        if (entry && (entry.unless || []).length && revealedIds.includes(entry.id) && !this.isChainRepeat(action) && !this.isChainRepeat(player)) {
-            const next = this.nextInChain(file, flags, elapsedMin, revealedIds);
-            entry = next;
-            method = next ? 'advance' : 'none';
         }
         const res = { ...this.gate(entry, flags, missText, elapsedMin), method, classifier_ms };
         this.log({ ...logCtx, action, method, matched_id: entry?.id ?? null, outcome: res.hit ? 'hit' : res.locked ? 'locked' : 'miss', classifier_ms });

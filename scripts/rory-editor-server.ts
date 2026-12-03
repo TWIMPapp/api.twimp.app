@@ -99,6 +99,7 @@ function cleanEntries(raw: any, kind: ContentKind = 'story'): { entries?: AgentC
         const lt = String(e?.locked_text ?? '').trim(); if (lt) out.locked_text = lt;
         const rq = strList(e.requires); if (rq.length) out.requires = rq;
         const st = strList(e.sets); if (st.length) out.sets = st;
+        const ds = optMinutes(e.delay_seconds); if (ds && kind !== 'timeline') out.delay_seconds = ds;
         const un = strList(e.unless); if (un.length && kind !== 'timeline') out.unless = un;
         entries.push(out);
     }
@@ -166,6 +167,9 @@ http.createServer((req, res) => {
                     examineMiss: String(pz.examineMiss || '').trim() || 'nothing there',
                     rememberMiss: String(pz.rememberMiss || '').trim() || "I can't remember",
                 };
+                const prevP: any = await loadPersona(AGENT);
+                const typ = pz.typing ?? prevP?.typing;
+                if (typ) persona.typing = typ; // typing-delay constants are data; never drop them on save
                 if (persona.systemPrompt.length < 50) return send(res, 400, { error: 'system prompt looks empty' });
                 if (!persona.opening.length) return send(res, 400, { error: 'at least one opening line' });
                 backup(personaPath(AGENT));

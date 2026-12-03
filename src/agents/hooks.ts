@@ -21,7 +21,7 @@ type EndChecker = (ctx: EndCheckContext) => EndResult | null;
 
 const turnCap: EndChecker = ({ agent, chat }) =>
     chat.playerTurns >= agent.maxPlayerTurns
-        ? { reason: 'turn_cap', message: 'The line goes quiet. The phone shows: CALL ENDED.' }
+        ? { reason: 'turn_cap', message: agent.endMessage }
         : null;
 
 // LATER: air timer. Real-time limit from chat.startedAt (per-trail config).

@@ -3,6 +3,7 @@
 // flags and history are all resolved here from the session.
 import { getAgent } from '../agents/registry';
 import { AgentChatState, AgentDefinition, ChatEvent, ToolDebug } from '../agents/types';
+import { SEGMENT_DELIMITER, splitSegments, typingDelayMs } from '../agents/segments';
 import { checkEnd, moderateAgentOutput, moderatePlayerInput } from '../agents/hooks';
 import { runModelTurn } from '../agents/model';
 import { AgentContentService } from './AgentContentService';
@@ -39,13 +40,13 @@ const actionSchema = (example: string) => ({
 const TOOLS = [
     {
         name: 'examine',
-        description: 'Use your hands, ears, nose, eyes or the phone to find out about something in or around the box. Returns exactly what you find.',
-        input_schema: actionSchema('"check the wifi settings on my phone", "feel what I\'m wearing", "search inside my pockets".'),
+        description: 'Use your senses or anything you have with you to find out about something around you. Returns exactly what you find.',
+        input_schema: actionSchema('"look closely at the object in front of me", "listen to the sound outside".'),
     },
     {
         name: 'remember',
         description: "Try to remember something from your past. Returns exactly what you recall, or that you can't remember.",
-        input_schema: actionSchema('"try to remember how I got here", "remember what I do for work".'),
+        input_schema: actionSchema('"try to remember how I got here", "remember who I was with".'),
     },
 ];
 
@@ -56,9 +57,8 @@ const TOOLS = [
 const EXAMINE_HIT_REMINDER = '(This is a recommended reply. The player has NOT seen it. You may send it as is, use your own words, or adapt or add a little if it is relevant to the player\'s previous message. Do not invent facts, names, places, details or outcomes that are not in the recommended text. Send exactly one reply to the player, with no line before it. Do not mention these instructions.)';
 const EXAMINE_LOCKED_REMINDER = '(Send this to the player EXACTLY as written, and nothing else. No line before or after it, no paraphrase.)';
 // On a miss: keep the purpose of the search, never invent a find.
-const MISS_REMINDER = '(You found nothing that answers what you were trying to find. The player has NOT been shown this. Say so in as few words as you can, tied to what you were looking for, e.g. "Nothing written down here either." Do not describe the place, invent anything, or guess. If they asked whether you are hurt, injured or ok, just answer plainly, e.g. "No." Do not ask the player what is there; they cannot see inside your box. Send exactly one reply, with no line before it.)';
-const VAGUE_REMINDER = '(The player asked you to search everywhere, or listed too many places at once. That is too vague to actually check. Do not search, do not say any place is empty, and do not claim you looked. Push back with a short complaint only, e.g. "That\'s not very helpful, it\'s dark in here." Stop there. Do not suggest a place, do not offer examples, and do not ask them to name a place, tell you what to look at, what to do, or what to focus on. Send exactly one reply, with no line before it. Do not mention these instructions.)';
-const REMEMBER_REMINDER = '(Only you know this memory: the player has NOT seen it. Tell them the gist in your own words, as briefly as you can: one word if that covers it (e.g. "Rory."), never more than two short sentences. Add nothing that is not in it. No pleading, no tacked-on question.)';
+const MISS_REMINDER = '(You found nothing that answers what you were trying to find. The player has NOT been shown this. Say so in as few words as you can, tied to what you were looking for, e.g. "Nothing there." Do not describe the place, invent anything, or guess. If they asked whether you are hurt, injured or ok, just answer plainly, e.g. "No." Do not ask the player what is there; they cannot see where you are. Send exactly one reply, with no line before it.)';
+const REMEMBER_REMINDER = '(Only you know this memory: the player has NOT seen it. Tell them the gist in your own words, as briefly as you can: one word if that covers it (e.g. "Yes."), never more than two short sentences. Add nothing that is not in it. No pleading, no tacked-on question.)';
 const REMEMBER_MISS_REMINDER = '(You can\'t remember. The player has NOT seen this. Say so in a few words, in your own way. Do not guess or invent a memory.)';
 
 // One chat is handled one request at a time inside this process (a tick poll and a
@@ -127,8 +127,8 @@ export async function fireDueTimeline(opts: {
             line = moderateAgentOutput(line);
             history = [...history, note, { role: 'assistant', content: line }];
         }
-        chat.modelMessages = sanitizeHistory(history);
-        events.push(event('agent', line));
+        chat.modelMessages = sanitizeHistory(history.map((m: any) => m.role === 'assistant' && typeof m.content === 'string' ? { ...m, content: splitSegments(m.content).join('\n\n') } : m));
+        for (const sgm of splitSegments(line)) events.push(event('agent', sgm, { delay_ms: typingDelayMs(sgm, agent.typing) }));
         console.log(`[AgentChat] timeline "${entry.id}" fired at ${elapsedMinutes(chat, opts.now).toFixed(1)} min`);
     }
     return { events, fired, usage };
@@ -216,7 +216,7 @@ export function newChatState(userId: string, trailRef: string, agent: AgentDefin
         events: agent.opening.map(t => event('agent', t)),
         // Seed the model history with the opening so it knows what it already said.
         modelMessages: [
-            { role: 'user', content: '[The player has just picked up the phone.]' },
+            { role: 'user', content: '[The conversation has just started.]' },
             { role: 'assistant', content: agent.opening.join('\n') },
         ],
         playerTurns: 0,
@@ -243,14 +243,8 @@ export async function runAgentTurn(opts: {
     const newEvents: ChatEvent[] = [event('player', opts.text)];
     const debug: ToolDebug[] = [];
     chat.playerTurns += 1;
-    // Effective flags include sets already recorded on prior examine hits, so a
-    // chain cannot stall if session flags lagged behind a saved debug row.
-    const allDebug = () => [...(chat.debug || []), ...debug];
-    const getFlags = () => AgentContentService.flagsFromHits(opts.getFlags(), allDebug()).flags;
-    const revealedIds = () => AgentContentService.flagsFromHits(opts.getFlags(), allDebug()).revealedIds;
-    const addFlags = opts.addFlags;
     // Anything due on the timeline is texted first (the player's own line stays on top).
-    const tl = await fireDueTimeline({ agent, trailRef, chat, getFlags, addFlags });
+    const tl = await fireDueTimeline({ agent, trailRef, chat, getFlags: opts.getFlags, addFlags: opts.addFlags });
     newEvents.push(...tl.events);
     const elapsedMin = elapsedMinutes(chat);
     let base = sanitizeHistory(chat.modelMessages);
@@ -270,16 +264,7 @@ export async function runAgentTurn(opts: {
     const usage: TurnUsage = { input_tokens: 0, output_tokens: 0, model_calls: 0, classifier_calls: 0, classifier_ms: 0 };
 
     let recommendedReply: string | null = null;
-    // If the player asked to go next, resolve the next chain step now so a turn
-    // still advances even when Rory does not call examine.
-    let pendingAdvance: Awaited<ReturnType<typeof AgentContentService.lookup>> | null = null;
-    if (story && AgentContentService.isChainAdvance(opts.text) && !AgentContentService.isVagueSearch(opts.text)) {
-        const pre = await AgentContentService.lookup(
-            story, opts.text, getFlags(), agent.examineMiss,
-            { trailRef, agentId: agent.id, kind: 'story' }, classifyCtx, elapsedMin, revealedIds()
-        );
-        if (pre.hit) pendingAdvance = pre;
-    }
+    let entryDelayMs = 0;
     try {
         for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
             const r = await runModelTurn({ model: agent.model, system: agent.systemPrompt, messages, tools: TOOLS, maxTokens: MAX_TOKENS });
@@ -317,22 +302,22 @@ export async function runAgentTurn(opts: {
                         continue;
                     }
                     const res = await AgentContentService.lookup(
-                        isExamine ? story : backstory, action, getFlags(),
+                        isExamine ? story : backstory, action, opts.getFlags(),
                         isExamine ? agent.examineMiss : agent.rememberMiss,
                         { trailRef, agentId: agent.id, kind },
                         classifyCtx,
-                        elapsedMin,
-                        revealedIds()
+                        elapsedMin
                     );
                     if (res.method === 'classifier' || (res.method === 'none' && res.classifier_ms)) {
                         usage.classifier_calls += 1;
                         usage.classifier_ms += res.classifier_ms || 0;
                     }
-                    const flagsAfter = res.setFlags.length ? addFlags(res.setFlags) : getFlags();
+                    if (res.delaySeconds && (res.hit || res.locked)) entryDelayMs = Math.max(entryDelayMs, res.delaySeconds * 1000);
+                    const flagsAfter = res.setFlags.length ? opts.addFlags(res.setFlags) : opts.getFlags();
                     debug.push({
                         turn: chat.playerTurns, tool: isExamine ? 'examine' : 'remember', action,
                         method: res.method, matched_id: res.entry ?? null,
-                        outcome: res.hit ? 'hit' : res.locked ? 'locked' : res.vague || res.method === 'vague' ? 'vague' : 'miss',
+                        outcome: res.hit ? 'hit' : res.locked ? 'locked' : 'miss',
                         sets: res.setFlags, flags_after: flagsAfter, classifier_ms: res.classifier_ms,
                         result: res.text,
                     });
@@ -342,11 +327,13 @@ export async function runAgentTurn(opts: {
                         if (res.locked) {
                             reminder = EXAMINE_LOCKED_REMINDER;
                             lockedReply = res.text;
+                        } else if (res.hit && res.text.includes(SEGMENT_DELIMITER)) {
+                            // Split entries are sent segment by segment exactly as written, so the split can't be merged back.
+                            reminder = EXAMINE_LOCKED_REMINDER;
+                            lockedReply = res.text;
                         } else if (res.hit) {
                             reminder = EXAMINE_HIT_REMINDER;
                             recommendedReply = res.text;
-                        } else if (res.vague || res.method === 'vague') {
-                            reminder = VAGUE_REMINDER;
                         } else {
                             reminder = MISS_REMINDER;
                         }
@@ -354,8 +341,6 @@ export async function runAgentTurn(opts: {
                         // Locked remember text is also sent verbatim as the only reply.
                         reminder = EXAMINE_LOCKED_REMINDER;
                         lockedReply = res.text;
-                    } else if (res.vague || res.method === 'vague') {
-                        reminder = VAGUE_REMINDER;
                     } else {
                         // remember hit: Rory only; he says the gist in his own words.
                         reminder = res.hit ? REMEMBER_REMINDER : REMEMBER_MISS_REMINDER;
@@ -366,9 +351,9 @@ export async function runAgentTurn(opts: {
             if (!toolResults.length || r.stop_reason !== 'tool_use') break;
             messages.push({ role: 'user', content: toolResults });
             if (lockedReply !== null) {
-                const line = moderateAgentOutput(lockedReply);
-                newEvents.push(event('agent', line));
-                messages.push({ role: 'assistant', content: line });
+                const segs = splitSegments(lockedReply).map(moderateAgentOutput);
+                for (const sgm of segs) newEvents.push(event('agent', sgm));
+                messages.push({ role: 'assistant', content: segs.join('\n\n') });
                 break;
             }
         }
@@ -377,38 +362,29 @@ export async function runAgentTurn(opts: {
         // Don't burn the turn; keep the history valid; never leave the player in silence.
         chat.playerTurns -= 1;
         const line = fallbackLine();
-        const fb: ChatEvent[] = [newEvents[0], ...tl.events, event('agent', line)];
+        const fb: ChatEvent[] = [newEvents[0], ...tl.events, event('agent', line, { delay_ms: typingDelayMs(line, agent.typing) })];
         chat.modelMessages = [...base, { role: 'user', content: opts.text }, { role: 'assistant', content: line }];
         chat.events.push(...fb);
         return { ok: true, newEvents: fb, debug, usage, provider: provider || 'error', model: model || agent.model, latency_ms: Date.now() - t0 };
     }
 
-    // Player asked to go next but Rory didn't examine (or rematched a spent step):
-    // serve the pre-resolved next cell so the chain cannot stall.
-    const examineHit = debug.find(d => d.tool === 'examine' && d.outcome === 'hit');
-    if (pendingAdvance?.hit && (!examineHit || (pendingAdvance.entry && examineHit.matched_id !== pendingAdvance.entry))) {
-        const flagsAfter = pendingAdvance.setFlags.length ? addFlags(pendingAdvance.setFlags) : getFlags();
-        debug.push({
-            turn: chat.playerTurns, tool: 'examine', action: opts.text,
-            method: pendingAdvance.method, matched_id: pendingAdvance.entry ?? null,
-            outcome: 'hit', sets: pendingAdvance.setFlags, flags_after: flagsAfter,
-            result: pendingAdvance.text,
-        });
-        recommendedReply = pendingAdvance.text;
-        const lastAgent = [...newEvents].reverse().find(e => e.kind === 'agent');
-        if (lastAgent) lastAgent.text = moderateAgentOutput(pendingAdvance.text);
-    }
     // Never silent: if Rory produced no line at all this turn, send the
     // recommended examine text as is, or a short in-character fallback.
     if (!newEvents.some(e => e.kind === 'agent')) {
-        const line = recommendedReply ? moderateAgentOutput(recommendedReply) : fallbackLine();
-        newEvents.push(event('agent', line));
+        const line = recommendedReply ? splitSegments(recommendedReply).map(moderateAgentOutput).join('\n\n') : fallbackLine();
+        for (const sgm of (recommendedReply ? splitSegments(recommendedReply).map(moderateAgentOutput) : [line])) newEvents.push(event('agent', sgm));
         if (messages[messages.length - 1]?.role === 'assistant') messages[messages.length - 1] = { role: 'assistant', content: [...(Array.isArray(messages[messages.length - 1].content) ? messages[messages.length - 1].content.filter((b: any) => !(b.type === 'text' && b.text === '...')) : []), { type: 'text', text: line }] };
         else messages.push({ role: 'assistant', content: line });
     }
     // History must end on an assistant turn, and be valid, for the next request.
     if (messages[messages.length - 1]?.role === 'user') messages.push({ role: 'assistant', content: '...' });
     chat.modelMessages = sanitizeHistory(messages);
+    // Typing delay per agent message (persona config); the entry's own delay goes on the first reply.
+    let extra = entryDelayMs;
+    for (const e of newEvents) {
+        if (e.kind !== 'agent' || e.delay_ms !== undefined) continue;
+        e.delay_ms = typingDelayMs(e.text, agent.typing) + extra; extra = 0;
+    }
     chat.events.push(...newEvents);
     chat.debug = [...(chat.debug || []), ...debug];
     const latency_ms = Date.now() - t0;

@@ -88,19 +88,29 @@ function entryHtml(kind,e,i){if(kind==='timeline')return timelineHtml(e,i);retur
 <label>${kind==='story'?'locked response (sent verbatim as Rory\'s only reply, until the required flags are set; optional)':'locked response (sent verbatim as Rory\'s only reply, until the required flags are set; optional)'}</label><textarea data-f="locked_text" rows="2">${esc(e.locked_text)}</textarea>
 <div class="row"><div><label>requires flags (comma separated)</label><input type="text" data-f="requires" value="${esc(csv(e.requires))}"></div><div><label>sets flags (comma separated)</label><input type="text" data-f="sets" value="${esc(csv(e.sets))}"></div></div>
 <div class="row"><div><label>unlock after minutes (optional: stays locked until this long after the chat started; combines with requires)</label><input type="text" data-f="unlock_after_minutes" value="${esc(e.unlock_after_minutes??'')}" placeholder="e.g. 30"></div><div><label>unless flags (optional: entry switches off once any of these is set; for step-by-step chains)</label><input type="text" data-f="unless" value="${esc(csv(e.unless))}"></div></div>
+<div class="row"><div><label>delay seconds (optional: pause before this reply, on top of the typing time; e.g. 5)</label><input type="text" data-f="delay_seconds" value="${esc(e.delay_seconds??'')}" placeholder="e.g. 5"></div><div></div></div>
 <div class="bar"><button class="danger" data-del="${i}">Delete</button></div></details>`}
 function readList(kind){return [...document.querySelectorAll('#list-'+kind+' .entry')].map(d=>{const q=f=>d.querySelector(`[data-f="${f}"]`);const g=f=>q(f)?q(f).value:'';const list=f=>g(f).split(',').map(s=>s.trim()).filter(Boolean);
  if(kind==='timeline')return{id:g('id').trim(),check:g('check'),text:g('text'),after_minutes:g('after_minutes').trim(),verbatim:!!q('verbatim')?.checked,requires:list('requires'),sets:list('sets'),_open:d.open};
- return{id:g('id').trim(),check:g('check'),examples:g('examples').split('\n').map(s=>s.trim()).filter(Boolean),text:g('text'),locked_text:g('locked_text'),requires:list('requires'),sets:list('sets'),unlock_after_minutes:g('unlock_after_minutes').trim(),unless:list('unless'),_open:d.open}})}
+ return{id:g('id').trim(),check:g('check'),examples:g('examples').split('\n').map(s=>s.trim()).filter(Boolean),text:g('text'),locked_text:g('locked_text'),requires:list('requires'),sets:list('sets'),unlock_after_minutes:g('unlock_after_minutes').trim(),unless:list('unless'),delay_seconds:g('delay_seconds').trim(),_open:d.open}})}
 function render(kind){$('#list-'+kind).innerHTML=data[kind].map((e,i)=>entryHtml(kind,e,i)).join('')||'<p class="status">No entries yet.</p>';$('#list-'+kind).querySelectorAll('[data-del]').forEach(b=>b.onclick=ev=>{ev.preventDefault();data[kind]=readList(kind);data[kind].splice(+b.dataset.del,1);render(kind)})}
 async function loadContent(kind){const {file}=await api(`api/content?trail=${encodeURIComponent(trail())}&kind=${kind}`);data[kind]=file.entries||[];render(kind)}
 for(const kind of ['story','backstory','timeline']){
  $('#add-'+kind).onclick=()=>{data[kind]=readList(kind);data[kind].push(kind==='timeline'?{id:'',check:'',text:'',after_minutes:'',_open:true}:{id:'',check:'',text:'',_open:true});render(kind);$('#list-'+kind).lastElementChild.scrollIntoView({behavior:'smooth'})};
  $('#save-'+kind).onclick=async()=>{const st=$('#status-'+kind);try{data[kind]=readList(kind);const r=await api('api/content',{method:'PUT',body:JSON.stringify({trail:trail(),kind,entries:data[kind]})});flash(st,`Saved ${r.count} entries.`);render(kind)}catch(e){flash(st,e.message,false)}};
 }
+let shownCount=0;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+/* Plays out new agent messages with a typing indicator for each message's delay_ms (set by the server from the persona typing config + any entry delay_seconds). */
+async function playChat(v){const from=Math.min(shownCount,v.events.length);const rest=v.events.slice(from);const firstAgent=rest.findIndex(e=>e.kind==='agent');
+ if(firstAgent<0){renderChat(v);return}
+ const head={...v,events:v.events.slice(0,from+firstAgent)};renderChat(head);const box=$('#chat');
+ for(let i=firstAgent;i<rest.length;i++){const e=rest[i];if(e.kind==='agent'&&e.delay_ms>0){box.insertAdjacentHTML('beforeend','<div class="m agent" id="typing"><i>typing…</i></div>');box.scrollTop=1e9;await sleep(e.delay_ms);$('#typing')?.remove()}
+  box.insertAdjacentHTML('beforeend',`<div class="m ${e.kind}">${esc(e.text)}</div>`);box.scrollTop=1e9}
+ renderChat(v)}
 function renderChat(v){$('#chat').innerHTML=v.events.map(e=>`<div class="m ${e.kind}">${esc(e.text)}</div>`).join('');$('#chat').scrollTop=1e9;
  if(v.clock)$('#clock').textContent=`Chat clock: ${v.clock.elapsed_min} min`+(v.clock.skipped_min?` (incl. ${v.clock.skipped_min} skipped)`:'')+((v.fired||[]).length?` · fired: ${v.fired.join(', ')}`:'');
- $('#flags').textContent='Flags: '+((v.flags||[]).join(', ')||'none')+` · turns: ${v.turns}`;$('#dcount').textContent=v.debug.length;
+ shownCount=v.events.length;$('#flags').textContent='Flags: '+((v.flags||[]).join(', ')||'none')+` · turns: ${v.turns}`;$('#dcount').textContent=v.debug.length;
  $('#dbody').innerHTML=v.debug.length?`<table><tr><th>#</th><th>tool</th><th>Rory's action</th><th>matched</th><th>via</th><th>result</th><th>sets</th><th>returned</th></tr>${v.debug.slice().reverse().map(d=>`<tr><td>${d.turn}</td><td>${d.tool}</td><td>${esc(d.action)}</td><td>${esc(d.matched_id??'none')}</td><td>${d.method}${d.classifier_ms?` ${d.classifier_ms}ms`:''}</td><td class="${d.outcome}">${d.outcome}</td><td>${esc(csv(d.sets))}</td><td>${esc(d.result??'')}${d.tool==='remember'?' <small>(Rory only)</small>':''}</td></tr>`).join('')}</table>`:'<p class="status">No tool calls yet.</p>'}
 async function tick(){if($('#sendBtn').disabled||!trail())return;try{const v=await api('api/chat/tick',{method:'POST',body:JSON.stringify({trail:trail()})});if(v.events.length!==$('#chat').children.length)renderChat(v);else if(v.clock)$('#clock').textContent=`Chat clock: ${v.clock.elapsed_min} min`+(v.clock.skipped_min?` (incl. ${v.clock.skipped_min} skipped)`:'')+((v.fired||[]).length?` · fired: ${v.fired.join(', ')}`:'')}catch(e){}}
 setInterval(()=>{if(!document.hidden)tick()},30000);
@@ -110,7 +120,7 @@ async function loadChat(){renderChat(await api(`api/chat?trail=${encodeURICompon
 $('#reset').onclick=async()=>renderChat(await api('api/chat/reset',{method:'POST',body:JSON.stringify({trail:trail()})}));
 $('#send').onsubmit=async ev=>{ev.preventDefault();const t=$('#msg').value.trim();if(!t)return;$('#msg').value='';$('#sendBtn').disabled=true;
  $('#chat').insertAdjacentHTML('beforeend',`<div class="m player">${esc(t)}</div><div class="m agent" id="typing">...</div>`);$('#chat').scrollTop=1e9;
- try{const r=await api('api/chat/send',{method:'POST',body:JSON.stringify({trail:trail(),message:t})});renderChat(r);$('#hstatus').textContent=r.turn?`last turn ${r.turn.latency_ms} ms · ${r.turn.usage.model_calls} model + ${r.turn.usage.classifier_calls} classifier calls · ${r.turn.model}`:''}
+ try{const r=await api('api/chat/send',{method:'POST',body:JSON.stringify({trail:trail(),message:t})});$('#typing')?.remove();await playChat(r);$('#hstatus').textContent=r.turn?`last turn ${r.turn.latency_ms} ms · ${r.turn.usage.model_calls} model + ${r.turn.usage.classifier_calls} classifier calls · ${r.turn.model}`:''}
  catch(e){$('#typing')?.remove();$('#chat').insertAdjacentHTML('beforeend',`<div class="m system">${esc(e.message)}</div>`)} finally{$('#sendBtn').disabled=false;$('#msg').focus()}};
 $('#trail').onchange=()=>{loadContent('story');loadContent('backstory');loadContent('timeline');loadChat()};
 $('#newTrail').onclick=async()=>{const n=prompt('New trail ref (letters, numbers, - or _):');if(!n)return;try{await api('api/trails',{method:'POST',body:JSON.stringify({trail:n})});await loadTrails(n);$('#trail').onchange()}catch(e){alert(e.message)}};

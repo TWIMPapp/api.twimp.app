@@ -1,0 +1,14 @@
+{
+  "userId": "real-3-backstory",
+  "trail": "miab-rory-local-test",
+  "task": 1,
+  "retries": 0,
+  "playStart": 1795803996386,
+  "path": "0",
+  "state": "",
+  "items": [],
+  "input": {
+    "__flags": "[\"found_ticket\",\"heard_tap\",\"latch_open\",\"remembered_van\"]"
+  },
+  "lastAWTY": 1795803996384
+}

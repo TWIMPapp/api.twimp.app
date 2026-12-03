@@ -12,10 +12,9 @@ const SYSTEM = `You match one action sentence from a text adventure to at most o
 Each check describes a specific action on a specific object. Choose a check only if the action has the SAME INTENT: the same kind of action on the same thing, so that the check's answer would genuinely answer the action. Paraphrases, synonyms and different wording are fine.
 
 Answer "none" when:
-- the action only shares an object or keyword with a check but asks something different (e.g. "look at the back of my phone" is NOT "check the wifi settings on my phone"; "feel what I'm wearing" is NOT "search inside my pockets"; "check my phone battery" is NOT "check the wifi on my phone");
-- the action is a vague blanket search (check everywhere, check everything, search the whole box, or a long list of places at once);
+- the action only shares an object or keyword with a check but asks something different (e.g. "look at the back of the book" is NOT "read the book's title"; "check the left drawer" is NOT "check the right drawer");
 - the action is broader or narrower in a way that changes what would be found;
-- the action has a PURPOSE (looking for writing, a way out, the source of a sound, a particular object...) and the check does not answer that purpose for that place. A general description of a place does not answer a specific search there: "look for writing on the floor", "feel the bottom for anything engraved" and "search the floor for a hatch" are NOT "feel the floor"; "feel the lid for a way out" is NOT "look for writing inside the box";
+- the action has a PURPOSE (looking for writing, a way out, the source of a sound, a particular object...) and the check does not answer that purpose for that place. A general description of a place does not answer a specific search there: "look for writing on the table", "feel the underside for anything engraved" and "search the table for a hidden catch" are NOT "feel the table"; "feel the door for a way out" is NOT "look for writing on the wall";
 - you are unsure.
 You may be given the conversation context (the player's last message and the character's previous line). Use it only to understand what the action is for and which place it means; still judge the ACTION. If the context shows a specific purpose that the chosen check would not answer, answer "none".
 Prefer "none" over a loose match. Pick exactly one id.`;
@@ -74,7 +73,7 @@ export async function classifyAction(action: string, entries: AgentContentEntry[
                 input_schema: {
                     type: 'object',
                     properties: {
-                        seeking: { type: 'string', description: 'The specific thing the action is searching for (e.g. "writing or engraving", "a way out", "the wifi network name"), or "general" if it just explores what something is like.' },
+                        seeking: { type: 'string', description: 'The specific thing the action is searching for (e.g. "writing or engraving", "a way out", "a name"), or "general" if it just explores what something is like.' },
                         id: { type: 'string', enum: [...ids, 'none'], description: 'The closest check, or "none".' },
                         answers: { type: 'boolean', description: 'True only if that check is about what is sought, in the same place. If seeking is not "general", a check that only describes the place or object in general is false.' },
                     },

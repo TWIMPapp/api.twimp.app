@@ -4,9 +4,9 @@
 // trail ref + agent id.
 
 export interface AgentContentEntry {
-    /** Stable id, e.g. "phone_wifi". The classifier returns one of these. */
+    /** Stable id, e.g. "check_window". The classifier returns one of these. */
     id: string;
-    /** Precise action-and-object check in plain English, e.g. "check the Wi-Fi settings on my phone". */
+    /** Precise action-and-object check in plain English, e.g. "look through the window". */
     check: string;
     /** Optional example phrasings of the same intent (also used for the exact-match fast path). */
     examples?: string[];
@@ -26,7 +26,12 @@ export interface AgentContentEntry {
     after_minutes?: number;
     /** Timeline entries only: send `text` word for word (no model call), e.g. a phone warning. */
     verbatim?: boolean;
+    /** Optional fixed pause (seconds) before the reply when this entry is hit, on top of the typing delay (e.g. he is checking something). */
+    delay_seconds?: number;
 }
+
+/** Per-message typing delay: min(max_ms, base_ms + per_char_ms * length). */
+export interface TypingConfig { base_ms: number; per_char_ms: number; max_ms: number }
 
 export interface AgentContentFile {
     /** Marks sample/placeholder files so nobody ships them by mistake. */
@@ -42,6 +47,8 @@ export interface AgentPersonaFile {
     opening: string[];
     examineMiss: string;
     rememberMiss: string;
+    /** Typing-delay constants for this character. */
+    typing?: TypingConfig;
 }
 
 export interface AgentDefinition {
@@ -55,6 +62,9 @@ export interface AgentDefinition {
     rememberMiss: string;
     /** Prototype safety cap: player messages per agent step. */
     maxPlayerTurns: number;
+    /** Shown as a system line when the turn cap ends the chat. */
+    endMessage: string;
+    typing: TypingConfig;
     model: string;
 }
 
@@ -67,6 +77,8 @@ export interface ChatEvent {
     /** For narration lines: which tool produced it. */
     tool?: 'examine' | 'remember';
     tool_input?: string;
+    /** Agent messages: how long the UI should show a typing indicator before revealing the text (typing time plus any entry delay). */
+    delay_ms?: number;
 }
 
 export interface AgentChatState {
@@ -96,9 +108,9 @@ export interface ToolDebug {
     turn: number;
     tool: 'examine' | 'remember';
     action: string;
-    method: 'exact' | 'classifier' | 'none' | 'vague' | 'advance' | 'repeat';
+    method: 'exact' | 'classifier' | 'none';
     matched_id: string | null;
-    outcome: 'hit' | 'locked' | 'miss' | 'vague';
+    outcome: 'hit' | 'locked' | 'miss';
     sets: string[];
     flags_after: string[];
     classifier_ms?: number;

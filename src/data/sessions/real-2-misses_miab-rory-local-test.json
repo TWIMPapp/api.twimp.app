@@ -1,0 +1,14 @@
+{
+  "userId": "real-2-misses",
+  "trail": "miab-rory-local-test",
+  "task": 1,
+  "retries": 0,
+  "playStart": 1795803980687,
+  "path": "0",
+  "state": "",
+  "items": [],
+  "input": {
+    "__flags": "[\"found_ticket\"]"
+  },
+  "lastAWTY": 1795803980684
+}

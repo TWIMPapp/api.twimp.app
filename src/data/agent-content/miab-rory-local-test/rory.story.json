@@ -45,15 +45,9 @@
       ]
     },
     {
-      "id": "back_cell_1",
-      "sets": [
-        "back_cell_1_felt"
-      ],
-      "text": "The back is smooth, cheap plastic. Wait, there are tiny raised dots, like braille. The first one is like the top left corner of a box, three dots.",
+      "id": "back_braille",
+      "text": "The back is smooth, cheap plastic. Wait, there are tiny raised dots, like braille. The first one is like the top left corner of a box, three dots. | Then a bigger space. Second is a line, three dots on top of each other. | Next, just one, top left. | Then top right corner of a box. | Then a bigger space... um... the top row, then a gap, and the bottom left. | Then... top row and bottom row. | A bigger space, then another one of those.",
       "check": "look at or feel the back or outside case of my phone",
-      "unless": [
-        "back_cell_1_felt"
-      ],
       "examples": [
         "is there anything written on the back of your phone",
         "turn the phone over",
@@ -61,232 +55,8 @@
         "feel the back of the phone",
         "what's on the back of the phone",
         "feel the dots on the back of the phone"
-      ]
-    },
-    {
-      "id": "back_cell_2",
-      "sets": [
-        "back_cell_2_felt"
       ],
-      "text": "Then a bigger space. Second is a line, three dots on top of each other.",
-      "check": "feel the next raised dot shape along the back of my phone",
-      "unless": [
-        "back_cell_2_felt"
-      ],
-      "examples": [
-        "next one",
-        "what's next",
-        "go on",
-        "feel the next one",
-        "keep feeling",
-        "what about the next one",
-        "and the next",
-        "feel along the dots",
-        "next",
-        "move on",
-        "move on to the next one",
-        "keep going",
-        "what did you find",
-        "what did you find?",
-        "what's the next one",
-        "the next one along",
-        "feel further along"
-      ],
-      "requires": [
-        "back_cell_1_felt"
-      ]
-    },
-    {
-      "id": "back_cell_3",
-      "sets": [
-        "back_cell_3_felt"
-      ],
-      "text": "Next, just one, top left.",
-      "check": "feel the next raised dot shape along the back of my phone",
-      "unless": [
-        "back_cell_3_felt"
-      ],
-      "examples": [
-        "next one",
-        "what's next",
-        "go on",
-        "feel the next one",
-        "keep feeling",
-        "what about the next one",
-        "and the next",
-        "feel along the dots",
-        "next",
-        "move on",
-        "move on to the next one",
-        "keep going",
-        "what did you find",
-        "what did you find?",
-        "what's the next one",
-        "the next one along",
-        "feel further along"
-      ],
-      "requires": [
-        "back_cell_2_felt"
-      ]
-    },
-    {
-      "id": "back_cell_4",
-      "sets": [
-        "back_cell_4_felt"
-      ],
-      "text": "Then top right corner of a box.",
-      "check": "feel the next raised dot shape along the back of my phone",
-      "unless": [
-        "back_cell_4_felt"
-      ],
-      "examples": [
-        "next one",
-        "what's next",
-        "go on",
-        "feel the next one",
-        "keep feeling",
-        "what about the next one",
-        "and the next",
-        "feel along the dots",
-        "next",
-        "move on",
-        "move on to the next one",
-        "keep going",
-        "what did you find",
-        "what did you find?",
-        "what's the next one",
-        "the next one along",
-        "feel further along"
-      ],
-      "requires": [
-        "back_cell_3_felt"
-      ]
-    },
-    {
-      "id": "back_cell_5",
-      "sets": [
-        "back_cell_5_felt"
-      ],
-      "text": "Then a bigger space... um... the top row, then a gap, and the bottom left.",
-      "check": "feel the next raised dot shape along the back of my phone",
-      "unless": [
-        "back_cell_5_felt"
-      ],
-      "examples": [
-        "next one",
-        "what's next",
-        "go on",
-        "feel the next one",
-        "keep feeling",
-        "what about the next one",
-        "and the next",
-        "feel along the dots",
-        "next",
-        "move on",
-        "move on to the next one",
-        "keep going",
-        "what did you find",
-        "what did you find?",
-        "what's the next one",
-        "the next one along",
-        "feel further along"
-      ],
-      "requires": [
-        "back_cell_4_felt"
-      ]
-    },
-    {
-      "id": "back_cell_6",
-      "sets": [
-        "back_cell_6_felt"
-      ],
-      "text": "Then... top row and bottom row.",
-      "check": "feel the next raised dot shape along the back of my phone",
-      "unless": [
-        "back_cell_6_felt"
-      ],
-      "examples": [
-        "next one",
-        "what's next",
-        "go on",
-        "feel the next one",
-        "keep feeling",
-        "what about the next one",
-        "and the next",
-        "feel along the dots",
-        "next",
-        "move on",
-        "move on to the next one",
-        "keep going",
-        "what did you find",
-        "what did you find?",
-        "what's the next one",
-        "the next one along",
-        "feel further along"
-      ],
-      "requires": [
-        "back_cell_5_felt"
-      ]
-    },
-    {
-      "id": "back_cell_7",
-      "sets": [
-        "back_cell_7_felt"
-      ],
-      "text": "A bigger space, then another one of those.",
-      "check": "feel the next raised dot shape along the back of my phone",
-      "unless": [
-        "back_cell_7_felt"
-      ],
-      "examples": [
-        "next one",
-        "what's next",
-        "go on",
-        "feel the next one",
-        "keep feeling",
-        "what about the next one",
-        "and the next",
-        "feel along the dots",
-        "next",
-        "move on",
-        "move on to the next one",
-        "keep going",
-        "what did you find",
-        "what did you find?",
-        "what's the next one",
-        "the next one along",
-        "feel further along"
-      ],
-      "requires": [
-        "back_cell_6_felt"
-      ]
-    },
-    {
-      "id": "back_cells_done",
-      "text": "That's all of them.",
-      "check": "feel the next raised dot shape along the back of my phone",
-      "examples": [
-        "next one",
-        "what's next",
-        "go on",
-        "feel the next one",
-        "keep feeling",
-        "what about the next one",
-        "and the next",
-        "feel along the dots",
-        "next",
-        "move on",
-        "move on to the next one",
-        "keep going",
-        "what did you find",
-        "what did you find?",
-        "what's the next one",
-        "the next one along",
-        "feel further along"
-      ],
-      "requires": [
-        "back_cell_7_felt"
-      ]
+      "delay_seconds": 3
     },
     {
       "id": "clothing",
@@ -310,7 +80,8 @@
         "is there anything in your pockets",
         "empty your pockets",
         "what's in your jacket pocket"
-      ]
+      ],
+      "delay_seconds": 5
     },
     {
       "id": "walls",

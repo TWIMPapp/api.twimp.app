@@ -6,5 +6,7 @@ export const RORY_ID = 'rory';
 export const RORY_DEFAULTS = {
     // Prototype per-step cap. The real limiter will be the battery/air endings.
     maxPlayerTurns: Number(process.env.AGENT_MAX_TURNS) || 25,
+    typing: { base_ms: 600, per_char_ms: 30, max_ms: 4000 },
+    endMessage: 'The line goes quiet. The phone shows: CALL ENDED.',
     model: process.env.AGENT_MODEL || 'claude-haiku-5-5',
 };

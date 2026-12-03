@@ -8,7 +8,7 @@ import { AgentStore, agentStoreMode } from '../services/AgentStore';
 // is configured; src/data/agent-personas/<id>.json is the seed/fallback.
 export const PERSONA_DIR = process.env.AGENT_PERSONA_DIR || path.join(process.cwd(), 'src/data/agent-personas');
 
-const KNOWN: Record<string, { maxPlayerTurns: number; model: string }> = {
+const KNOWN: Record<string, { maxPlayerTurns: number; endMessage: string; typing: any; model: string }> = {
     [RORY_ID]: RORY_DEFAULTS,
 };
 
@@ -54,5 +54,6 @@ export async function getAgent(id: string | undefined): Promise<AgentDefinition 
         examineMiss: p.examineMiss,
         rememberMiss: p.rememberMiss,
         ...defaults,
+        typing: p.typing || defaults.typing,
     };
 }
