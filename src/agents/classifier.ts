@@ -13,6 +13,7 @@ Each check describes a specific action on a specific object. Choose a check only
 
 Answer "none" when:
 - the action only shares an object or keyword with a check but asks something different (e.g. "look at the back of my phone" is NOT "check the wifi settings on my phone"; "feel what I'm wearing" is NOT "search inside my pockets"; "check my phone battery" is NOT "check the wifi on my phone");
+- the action is a vague blanket search (check everywhere, check everything, search the whole box, or a long list of places at once);
 - the action is broader or narrower in a way that changes what would be found;
 - the action has a PURPOSE (looking for writing, a way out, the source of a sound, a particular object...) and the check does not answer that purpose for that place. A general description of a place does not answer a specific search there: "look for writing on the floor", "feel the bottom for anything engraved" and "search the floor for a hatch" are NOT "feel the floor"; "feel the lid for a way out" is NOT "look for writing inside the box";
 - you are unsure.

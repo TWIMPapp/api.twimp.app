@@ -96,9 +96,9 @@ export interface ToolDebug {
     turn: number;
     tool: 'examine' | 'remember';
     action: string;
-    method: 'exact' | 'classifier' | 'none';
+    method: 'exact' | 'classifier' | 'none' | 'vague';
     matched_id: string | null;
-    outcome: 'hit' | 'locked' | 'miss';
+    outcome: 'hit' | 'locked' | 'miss' | 'vague';
     sets: string[];
     flags_after: string[];
     classifier_ms?: number;

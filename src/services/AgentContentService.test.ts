@@ -78,3 +78,96 @@ test('locked entries with locked_text stay matchable; locked without it are drop
     assert.deepEqual(S.candidates(file, [])!.entries.map((e: any) => e.id), ['a', 'c']);
     assert.deepEqual(S.candidates(file, ['f'])!.entries.map((e: any) => e.id), ['a', 'b', 'c']);
 });
+
+test('isVagueSearch catches blanket searches but not a single named place', () => {
+    const yes = [
+        'check everywhere',
+        'check everything',
+        'search the whole box',
+        'search the entire box',
+        'look all over',
+        'anything on you?',
+        'anything on you',
+        'OK, check everything in the box, the walls, the floor, anything on you, check everywhere',
+        'check the walls, the floor and the lid',
+        'check everything in the box',
+    ];
+    const no = [
+        'check your pockets',
+        'is there anything in your pockets',
+        'check everything in your pockets',
+        'search inside my pockets for anything',
+        'check the floor',
+        'feel the walls',
+        'feel the floor of the box beneath me',
+        'look around',
+        'can you see anything',
+        "what's under you",
+        'are you sure?',
+        'check the walls and the floor',
+        'look at the back of my phone',
+        'feel what I am wearing',
+    ];
+    for (const s of yes) assert.equal(S.isVagueSearch(s), true, s);
+    for (const s of no) assert.equal(S.isVagueSearch(s), false, s);
+});
+
+test('lookup does not match or deny a blanket search, even if an entry could exact-match a listed place', async () => {
+    // local-test seed includes pockets, walls and floor
+    const local = S.loadFile('miab-rory-local-test', 'rory', 'story');
+    const braille = S.loadFile('miab-rory-braille-test', 'rory', 'story');
+    assert.ok(local && braille);
+    const classified: string[] = [];
+    S.classify = async (action: string) => { classified.push(action); return { id: 'pockets_contents', ms: 0 }; };
+    const cases = [
+        'check everywhere',
+        'check everything',
+        'search the whole box',
+        'OK, check everything in the box, the walls, the floor, anything on you, check everywhere',
+        'anything on you?',
+    ];
+    for (const trail of [local, braille]) {
+        for (const action of cases) {
+            const r = await S.lookup(trail, action, [], 'nothing there', { trailRef: 't', agentId: 'rory', kind: 'story' });
+            assert.equal(r.method, 'vague', action);
+            assert.equal(r.vague, true, action);
+            assert.equal(r.hit, false, action);
+            assert.equal(r.locked, false, action);
+            assert.equal(r.entry, undefined, action);
+            assert.deepEqual(r.setFlags, []);
+            assert.equal(r.text, 'The request is too vague to check.');
+            assert.notEqual(r.text, 'nothing there');
+        }
+        // player's blanket message still blocks a narrowed action
+        const r = await S.lookup(trail, 'search inside my pockets for anything', [], 'nothing there', { trailRef: 't', agentId: 'rory', kind: 'story' }, { player: 'check everywhere' });
+        assert.equal(r.method, 'vague');
+        assert.equal(r.hit, false);
+        assert.deepEqual(r.setFlags, []);
+    }
+    assert.equal(classified.length, 0, 'classifier must not be called for a vague search');
+    S.classify = async () => ({ id: null, ms: 0 });
+});
+
+test('a specific place still matches after vague-search handling', async () => {
+    const local = S.loadFile('miab-rory-local-test', 'rory', 'story');
+    const pockets = await S.lookup(local, 'check your pockets', [], 'nothing there', { trailRef: 't', agentId: 'rory', kind: 'story' });
+    assert.equal(pockets.method, 'exact');
+    assert.equal(pockets.hit, true);
+    assert.equal(pockets.entry, 'pockets_contents');
+    assert.deepEqual(pockets.setFlags, ['found_ticket']);
+    assert.match(pockets.text, /folded bit of paper/);
+
+    const floor = await S.lookup(local, 'check the floor', [], 'nothing there', { trailRef: 't', agentId: 'rory', kind: 'story' });
+    // "check the floor" may not exact-match (example is "feel the floor"); that's fine if not vague
+    assert.notEqual(floor.method, 'vague');
+
+    const walls = await S.lookup(local, 'feel the walls', [], 'nothing there', { trailRef: 't', agentId: 'rory', kind: 'story' });
+    assert.equal(walls.method, 'exact');
+    assert.equal(walls.hit, true);
+    assert.equal(walls.entry, 'walls');
+
+    const back = await S.lookup(local, 'look at or feel the back or outside case of my phone', [], 'nothing there', { trailRef: 't', agentId: 'rory', kind: 'story' });
+    assert.equal(back.method, 'exact');
+    assert.equal(back.entry, 'back_cell_1');
+    assert.equal(back.hit, true);
+});

@@ -4,7 +4,10 @@
 //  3. Otherwise a tiny classifier call (no persona, never sees any response
 //     text; gets the player's last message + Rory's previous line for purpose)
 //     picks exactly one entry id or "none".
-//  4. Deterministic flag + time gating (unlock_after_minutes, measured from chat.startedAt). A regular hit is a recommended reply (Rory may send it as is, paraphrase, or adapt). A locked_text hit is sent verbatim as Rory's only reply. An empty text or empty locked_text is treated as a miss.
+//  4. A vague/blanket search (check everywhere, check everything, search the
+//     whole box, or a long list of places at once) never matches an entry and
+//     never counts as an empty find. Rory is told to push back instead.
+//  5. Deterministic flag + time gating (unlock_after_minutes, measured from chat.startedAt). A regular hit is a recommended reply (Rory may send it as is, paraphrase, or adapt). A locked_text hit is sent verbatim as Rory's only reply. An empty text or empty locked_text is treated as a miss.
 import fs from 'fs';
 import path from 'path';
 import type { AgentContentEntry, AgentContentFile } from '../agents/types';
@@ -18,14 +21,18 @@ export type ContentKind = 'story' | 'backstory' | 'timeline';
 export const CONTENT_DIR = process.env.AGENT_CONTENT_DIR || path.join(process.cwd(), 'src/data/agent-content');
 const MATCH_LOG = process.env.AGENT_MATCH_LOG || path.join(process.cwd(), 'src/data/agent-sessions/match-log.jsonl');
 
+export const VAGUE_SEARCH_TEXT = 'The request is too vague to check.';
+
 export interface LookupResult {
     hit: boolean;
     /** True when an entry matched but its requirements weren't met. */
     locked: boolean;
+    /** True when the action or the player's message is a blanket/vague search. */
+    vague?: boolean;
     text: string;
     entry?: string;
     setFlags: string[];
-    method: 'exact' | 'classifier' | 'none';
+    method: 'exact' | 'classifier' | 'none' | 'vague';
     classifier_ms?: number;
 }
 
@@ -44,6 +51,24 @@ export class AgentContentService {
             .trim()
             .replace(/^(the|a|an|my|your|that|this)\s+/, '')
             .trim();
+    }
+
+    /**
+     * True for a blanket search ("check everywhere", "check everything",
+     * "search the whole box", "anything on you", or a long list of places at
+     * once). A request scoped to one named place is not vague, even if it
+     * says "everything in your pockets".
+     */
+    static isVagueSearch(input: string): boolean {
+        const q = this.normalise(input);
+        if (!q) return false;
+        const placeRe = /\b(walls?|floor|ceiling|lid|roof|pockets?|clothes|clothing|jacket|phone|sides?|bottom|corners?|body|hands?|shoes?|trainers?|jeans)\b/g;
+        const places = new Set((q.match(placeRe) || []).map(p => p.replace(/s$/, '')));
+        const oneNamedPlace = places.size === 1;
+        if (/\b(every\s*where|the whole box|the entire box|all over)\b/.test(q)) return true;
+        if (/\bevery\s*thing\b/.test(q)) return !(oneNamedPlace);
+        if (/\bany(thing)? on (you|me|myself)\b/.test(q) && !/\bpockets?\b/.test(q)) return true;
+        return places.size >= 3;
     }
 
     static filePath(trailRef: string, agentId: string, kind: ContentKind): string {
@@ -162,6 +187,11 @@ export class AgentContentService {
         ctx: ClassifyContext = {},
         elapsedMin: number = Infinity
     ): Promise<LookupResult> {
+        if (this.isVagueSearch(action) || this.isVagueSearch(ctx.player || '')) {
+            const res: LookupResult = { hit: false, locked: false, vague: true, text: VAGUE_SEARCH_TEXT, setFlags: [], method: 'vague' };
+            this.log({ ...logCtx, action, method: 'vague', matched_id: null, outcome: 'vague', player: ctx.player || undefined });
+            return res;
+        }
         const live = this.candidates(file, flags, elapsedMin);
         let entry = this.exactMatch(live, action);
         let method: LookupResult['method'] = entry ? 'exact' : 'none';

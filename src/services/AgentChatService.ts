@@ -57,6 +57,7 @@ const EXAMINE_HIT_REMINDER = '(This is a recommended reply. The player has NOT s
 const EXAMINE_LOCKED_REMINDER = '(Send this to the player EXACTLY as written, and nothing else. No line before or after it, no paraphrase.)';
 // On a miss: keep the purpose of the search, never invent a find.
 const MISS_REMINDER = '(You found nothing that answers what you were trying to find. The player has NOT been shown this. Say so in as few words as you can, tied to what you were looking for, e.g. "Nothing written down here either." Do not describe the place, invent anything, or guess. If they asked whether you are hurt, injured or ok, just answer plainly, e.g. "No." Do not ask the player what is there; they cannot see inside your box. Send exactly one reply, with no line before it.)';
+const VAGUE_REMINDER = '(The player asked you to search everywhere, or listed too many places at once. That is too vague to actually check. Do not search, do not say any place is empty, and do not claim you looked. Push back in character, short and uncomfortable, e.g. "That\'s not very helpful, it\'s dark in here." Do not mention a particular place they did not name on its own. Send exactly one reply, with no line before it. Do not mention these instructions.)';
 const REMEMBER_REMINDER = '(Only you know this memory: the player has NOT seen it. Tell them the gist in your own words, as briefly as you can: one word if that covers it (e.g. "Rory."), never more than two short sentences. Add nothing that is not in it. No pleading, no tacked-on question.)';
 const REMEMBER_MISS_REMINDER = '(You can\'t remember. The player has NOT seen this. Say so in a few words, in your own way. Do not guess or invent a memory.)';
 
@@ -314,7 +315,7 @@ export async function runAgentTurn(opts: {
                     debug.push({
                         turn: chat.playerTurns, tool: isExamine ? 'examine' : 'remember', action,
                         method: res.method, matched_id: res.entry ?? null,
-                        outcome: res.hit ? 'hit' : res.locked ? 'locked' : 'miss',
+                        outcome: res.hit ? 'hit' : res.locked ? 'locked' : res.vague || res.method === 'vague' ? 'vague' : 'miss',
                         sets: res.setFlags, flags_after: flagsAfter, classifier_ms: res.classifier_ms,
                         result: res.text,
                     });
@@ -327,6 +328,8 @@ export async function runAgentTurn(opts: {
                         } else if (res.hit) {
                             reminder = EXAMINE_HIT_REMINDER;
                             recommendedReply = res.text;
+                        } else if (res.vague || res.method === 'vague') {
+                            reminder = VAGUE_REMINDER;
                         } else {
                             reminder = MISS_REMINDER;
                         }
@@ -334,6 +337,8 @@ export async function runAgentTurn(opts: {
                         // Locked remember text is also sent verbatim as the only reply.
                         reminder = EXAMINE_LOCKED_REMINDER;
                         lockedReply = res.text;
+                    } else if (res.vague || res.method === 'vague') {
+                        reminder = VAGUE_REMINDER;
                     } else {
                         // remember hit: Rory only; he says the gist in his own words.
                         reminder = res.hit ? REMEMBER_REMINDER : REMEMBER_MISS_REMINDER;
